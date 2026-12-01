@@ -1224,8 +1224,33 @@ class DbStore {
         };
       });
 
+    const dept = this.departments.find((d) => d.id === promo.departmentId);
+    const creator = this.users.find((u) => u.id === promo.createdById);
+    const headApprover = promo.headApproverId
+      ? this.users.find((u) => u.id === promo.headApproverId)
+      : undefined;
+
     return {
       ...promo,
+      department: dept ? { ...dept } : undefined,
+      creator: creator
+        ? {
+            id: creator.id,
+            firstName: creator.firstName,
+            lastName: creator.lastName,
+            name: creator.name,
+            email: creator.email,
+          }
+        : undefined,
+      headApprover: headApprover
+        ? {
+            id: headApprover.id,
+            firstName: headApprover.firstName,
+            lastName: headApprover.lastName,
+            name: headApprover.name,
+            email: headApprover.email,
+          }
+        : undefined,
       promoLines: lines,
       approvals,
       totalVolume: totals.totalVolume,
