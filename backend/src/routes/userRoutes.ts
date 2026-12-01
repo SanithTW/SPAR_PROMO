@@ -8,6 +8,10 @@ const router = Router();
 
 router.use(authenticateUser);
 
+// Self-service preferences (all authenticated roles)
+router.get('/me/preferences', userController.getMyPreferences);
+router.patch('/me/preferences', userController.updateMyPreferences);
+
 // All user management endpoints require ADMIN role
 router.get('/', requireRole(RoleType.ADMIN), userController.listUsers);
 router.get('/:id', requireRole(RoleType.ADMIN), userController.getUser);

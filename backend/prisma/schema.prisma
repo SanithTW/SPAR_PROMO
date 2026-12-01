@@ -47,6 +47,10 @@ enum NotificationType {
   SUCCESS
   WARNING
   ACTION_REQUIRED
+  PROMO_SUBMITTED
+  PROMO_REJECTED
+  PROMO_APPROVED
+  PROMO_REOPENED
 }
 
 // ----------------------------------------------------
@@ -93,6 +97,8 @@ model User {
   role             RoleType            @default(STAFF)
   departmentId     String?
   active           Boolean             @default(true)
+  inAppAlerts      Boolean             @default(true)
+  emailAlerts      Boolean             @default(true)
   createdAt        DateTime            @default(now())
   updatedAt        DateTime            @updatedAt
 
@@ -133,9 +139,18 @@ model Product {
   baseCost      Decimal     @db.Decimal(10, 2)
   retailPrice   Decimal     @db.Decimal(10, 2)
   vatRate       Decimal     @default(15.00) @db.Decimal(5, 2)
-  uom           String      @default("EA")
-  isActive      Boolean     @default(true)
-  createdAt     DateTime    @default(now())
+  uom            String      @default("EA")
+  isActive       Boolean     @default(true)
+  dcCode         String?
+  departmentName String?
+  subDepartment  String?
+  productClass   String?
+  segment        String?
+  brand          String?
+  supplierName   String?
+  supplierCode   String?
+  caseSize       Int?
+  createdAt      DateTime    @default(now())
   updatedAt     DateTime    @updatedAt
 
   department    Department  @relation(fields: [departmentId], references: [id])
@@ -156,6 +171,7 @@ model PromoList {
   status          PromoStatus    @default(DRAFT)
   version         Int            @default(1)
   notes           String?
+  rejectionReason String?
   createdById     String
   departmentId    String
   headApproverId  String?
@@ -194,6 +210,58 @@ model PromoLine {
   featurePosition  String?
   coopSupport      Decimal?   @db.Decimal(10, 2)
   notes            String?
+  headComment      String?
+  headDecision     String?
+  // Extended 51-column Special Promo metrics & metadata
+  food                 String?
+  promo                String?
+  from                 String?
+  to                   String?
+  days                 Int?
+  dept                 String?
+  subDept              String?
+  pClass               String?
+  segment              String?
+  dc                   String?
+  pos                  String?
+  barcode              String?
+  desc                 String?
+  statusText           String?
+  nmrp                 Decimal?   @db.Decimal(10, 2)
+  normalMargin         Decimal?   @db.Decimal(7, 4)
+  supDisc              Decimal?   @db.Decimal(7, 2)
+  sparDisc             Decimal?   @db.Decimal(7, 2)
+  finalCost            Decimal?   @db.Decimal(10, 2)
+  sellingBeforeRound   Decimal?   @db.Decimal(10, 2)
+  sellingAfterRound    Decimal?   @db.Decimal(10, 2)
+  roundingMargin       Decimal?   @db.Decimal(7, 4)
+  finalMargin          Decimal?   @db.Decimal(7, 4)
+  savingOnNmrp         Decimal?   @db.Decimal(10, 2)
+  savingOnMrpPct       Decimal?   @db.Decimal(7, 2)
+  supplierName         String?
+  comment              String?
+  rank                 Int?
+  avg3Months           Decimal?   @db.Decimal(12, 2)
+  previousMonth        Decimal?   @db.Decimal(12, 2)
+  lastYear             Decimal?   @db.Decimal(12, 2)
+  salesNet             Decimal?   @db.Decimal(14, 2)
+  depQty               Decimal?   @db.Decimal(12, 2)
+  subDepQty            Decimal?   @db.Decimal(12, 2)
+  productClassQty      Decimal?   @db.Decimal(12, 2)
+  segmentRank          Int?
+  avgPromoQty          Decimal?   @db.Decimal(12, 2)
+  avgPromoValue        Decimal?   @db.Decimal(14, 2)
+  sparContributionBase Decimal?   @db.Decimal(14, 2)
+  incSales             Decimal?   @db.Decimal(12, 2)
+  salesIncreasePct     Decimal?   @db.Decimal(7, 2)
+  incSales5            Decimal?   @db.Decimal(12, 2)
+  forecastedQty        Decimal?   @db.Decimal(12, 2)
+  forecastedValue      Decimal?   @db.Decimal(14, 2)
+  totalSavings         Decimal?   @db.Decimal(14, 2)
+  supplierContribution Decimal?   @db.Decimal(14, 2)
+  sparContribution     Decimal?   @db.Decimal(14, 2)
+  outlets              String?
+  tabloid              String?
   createdAt        DateTime   @default(now())
   updatedAt        DateTime   @updatedAt
 
@@ -230,6 +298,7 @@ model Notification {
   type        NotificationType @default(INFO)
   isRead      Boolean          @default(false)
   linkUrl     String?
+  readAt      DateTime?
   createdAt   DateTime         @default(now())
 
   user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -256,4 +325,26 @@ model AuditLog {
   @@index([entityType, entityId])
   @@index([performedById])
   @@map("audit_logs")
+}
+
+model PromoTypeConfig {
+  id          String   @id @default(uuid())
+  code        String   @unique
+  name        String
+  description String?
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("promo_types")
+}
+
+model RevokedToken {
+  id        String   @id @default(uuid())
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([expiresAt])
+  @@map("revoked_tokens")
 }

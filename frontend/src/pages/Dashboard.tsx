@@ -826,7 +826,7 @@ export const Dashboard: React.FC = () => {
                 <option value="">All Promo Types</option>
                 <option value="WEEKLY_LEAFLET">Weekly Leaflet</option>
                 <option value="MONTHLY_CATALOGUE">Monthly Catalogue</option>
-                <option value="SPECIAL_PROMOTION">Special Promotion</option>
+                <option value="INSTORE_SPECIAL">In-Store Special</option>
                 <option value="SEASONAL_CAMPAIGN">Seasonal Campaign</option>
                 <option value="CLEARANCE">Clearance</option>
               </select>

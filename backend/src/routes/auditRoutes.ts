@@ -8,6 +8,7 @@ const router = Router();
 
 router.use(authenticateUser);
 
+router.get('/export', requireRole([RoleType.ADMIN, RoleType.HEAD]), auditController.exportAuditLogsCsv);
 router.get('/', requireRole([RoleType.ADMIN, RoleType.HEAD]), auditController.listAuditLogs);
 
 export default router;

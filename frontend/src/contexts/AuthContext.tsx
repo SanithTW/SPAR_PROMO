@@ -7,7 +7,7 @@ interface AuthContextType {
   token: string | null;
   isLoading: boolean;
   isAuthenticated: boolean;
-  login: (email: string, passwordPlain: string) => Promise<User>;
+  login: (email: string, passwordPlain: string, rememberMe?: boolean) => Promise<User>;
   logout: () => Promise<void>;
   hasRole: (roles: RoleType[]) => boolean;
   isStaff: boolean;
@@ -58,10 +58,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     refreshUser();
   }, [token]);
 
-  const login = async (email: string, passwordPlain: string): Promise<User> => {
+  const login = async (email: string, passwordPlain: string, rememberMe = true): Promise<User> => {
     setIsLoading(true);
     try {
-      const result = await authService.loginApi(email, passwordPlain);
+      const result = await authService.loginApi(email, passwordPlain, rememberMe);
       setToken(result.token);
       setUser(result.user);
       localStorage.setItem('spar_token', result.token);

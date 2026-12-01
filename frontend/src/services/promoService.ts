@@ -247,6 +247,144 @@ export async function exportPromoPdf(id: string, fallbackFilename = 'promo_repor
   return apiDownload(`/approved-promos/${id}/export/pdf`, fallbackFilename);
 }
 
+export async function exportBatchApprovedPromos(
+  params: ApprovedPromoFilterParams = {},
+  format: 'excel' | 'pdf' = 'excel'
+): Promise<void> {
+  const query = new URLSearchParams();
+  if (params.search) query.append('search', params.search);
+  if (params.departmentId) query.append('departmentId', params.departmentId);
+  if (params.promoType) query.append('promoType', params.promoType);
+  if (params.startDate) query.append('startDate', params.startDate);
+  if (params.endDate) query.append('endDate', params.endDate);
+  query.append('format', format);
+  const ext = format === 'pdf' ? 'pdf' : 'xlsx';
+  return apiDownload(
+    `/approved-promos/export/batch?${query.toString()}`,
+    `approved_promos_batch_${new Date().toISOString().slice(0, 10)}.${ext}`
+  );
+}
+
+export interface ApprovedLineApiRow {
+  line: PromoLine;
+  promo: PromoList;
+}
+
+export interface PaginatedApprovedLines {
+  items: ApprovedLineApiRow[];
+  total: number;
+  promoCount: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+}
+
+export async function fetchApprovedPromoLines(
+  params: ApprovedPromoFilterParams = {}
+): Promise<PaginatedApprovedLines> {
+  const query = new URLSearchParams();
+  if (params.search) query.append('search', params.search);
+  if (params.departmentId) query.append('departmentId', params.departmentId);
+  if (params.promoType) query.append('promoType', params.promoType);
+  if (params.startDate) query.append('startDate', params.startDate);
+  if (params.endDate) query.append('endDate', params.endDate);
+  if (params.page) query.append('page', String(params.page));
+  if (params.pageSize) query.append('pageSize', String(params.pageSize));
+  const q = query.toString() ? `?${query.toString()}` : '';
+  return apiRequest<PaginatedApprovedLines>(`/approved-promos/lines${q}`);
+}
+
+export interface MasterDataSummary {
+  totalProducts: number;
+  activeProducts: number;
+  promoTypeCount: number;
+  categoryCount: number;
+  categories: string[];
+  departmentCounts: Array<{ id: string; code: string; name: string; productCount: number }>;
+  integrations: {
+    productMaster: string;
+    sales: string;
+    fabric: string;
+  };
+}
+
+export async function fetchMasterDataSummary(): Promise<MasterDataSummary> {
+  return apiRequest<MasterDataSummary>('/products/summary');
+}
+
+export async function fetchCatalogProducts(search?: string, includeInactive = true): Promise<Product[]> {
+  const query = new URLSearchParams();
+  if (search) query.append('search', search);
+  if (includeInactive) query.append('includeInactive', 'true');
+  const q = query.toString() ? `?${query.toString()}` : '';
+  return apiRequest<Product[]>(`/products${q}`);
+}
+
+export async function createCatalogProduct(data: {
+  sku: string;
+  dcCode?: string;
+  barcode?: string;
+  name: string;
+  category: string;
+  departmentId: string;
+  baseCost: number;
+  retailPrice: number;
+  vatRate?: number;
+  uom?: string;
+}): Promise<Product> {
+  return apiRequest<Product>('/products', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+export async function toggleProductStatus(id: string, isActive: boolean): Promise<Product> {
+  return apiRequest<Product>(`/products/${id}/status`, {
+    method: 'PATCH',
+    body: JSON.stringify({ isActive }),
+  });
+}
+
+export async function syncProductMasterCatalog(limit = 50): Promise<{ syncedCount: number; totalAvailable: number }> {
+  return apiRequest<{ syncedCount: number; totalAvailable: number }>('/products/sync', {
+    method: 'POST',
+    body: JSON.stringify({ limit }),
+  });
+}
+
+export async function fetchAllPromoTypes(includeInactive = true): Promise<PromoTypeOption[]> {
+  return apiRequest<PromoTypeOption[]>(`/promo-types${includeInactive ? '?includeInactive=true' : ''}`);
+}
+
+export async function createPromoTypeApi(data: {
+  code: string;
+  name: string;
+  description: string;
+}): Promise<PromoTypeOption> {
+  return apiRequest<PromoTypeOption>('/promo-types', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+export async function updatePromoTypeApi(
+  code: string,
+  data: { name?: string; description?: string; active?: boolean }
+): Promise<PromoTypeOption> {
+  return apiRequest<PromoTypeOption>(`/promo-types/${encodeURIComponent(code)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(data),
+  });
+}
+
+export async function fetchFabricStatus(): Promise<{ status: string; missing?: string[]; error?: string }> {
+  return apiRequest('/fabric/status');
+}
+
+export async function fetchFabricTables(): Promise<Array<{ schema: string; name: string; type: string }>> {
+  return apiRequest('/fabric/tables');
+}
+
 export async function fetchAuditLogs(limit = 100): Promise<AuditLogItem[]> {
   return apiRequest<AuditLogItem[]>(`/audit?limit=${limit}`);
 }

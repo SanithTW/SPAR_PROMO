@@ -19,11 +19,13 @@ const KEYS = [
   'departments',
   'users',
   'products',
+  'promoTypes',
   'promoLists',
   'promoLines',
   'approvals',
   'notifications',
   'auditLogs',
+  'revokedTokens',
 ] as const;
 
 type Store = Record<(typeof KEYS)[number], unknown[]>;

@@ -42,6 +42,8 @@ export interface User {
   departmentId?: string | null;
   department?: Department | null;
   active: boolean;
+  inAppAlerts?: boolean;
+  emailAlerts?: boolean;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -63,9 +65,10 @@ export interface Product {
 }
 
 export interface PromoTypeOption {
-  code: PromoType;
+  code: PromoType | string;
   name: string;
   description: string;
+  active?: boolean;
 }
 
 export interface PromoLine {

@@ -4,20 +4,22 @@ import { AuthenticatedRequest, RoleType, PromoStatus, PromoType } from '../types
 import * as promoService from '../services/promoService.js';
 import { sendSuccess, sendError } from '../utils/response.js';
 
-const promoLineInputSchema = z.object({
-  productId: z.string().min(1, 'Product is required.'),
-  promoPrice: z.number().positive('Promo price must be greater than 0.'),
-  dealCost: z.number().min(0, 'Deal cost cannot be negative.').nullable().optional(),
-  scanDiscount: z.number().min(0, 'Scan discount cannot be negative.').nullable().optional(),
-  fundingMechanism: z.string().optional(),
-  rebateAmount: z.number().min(0, 'Rebate amount cannot be negative.').nullable().optional(),
-  estimatedVolume: z.number().int().min(0, 'Estimated volume cannot be negative.').nullable().optional(),
-  mechanic: z.string().optional(),
-  displayType: z.string().optional(),
-  featurePosition: z.string().optional(),
-  coopSupport: z.number().min(0, 'Co-op support cannot be negative.').nullable().optional(),
-  notes: z.string().optional().nullable(),
-});
+const promoLineInputSchema = z
+  .object({
+    productId: z.string().min(1, 'Product is required.'),
+    promoPrice: z.number().positive('Promo price must be greater than 0.'),
+    dealCost: z.number().min(0, 'Deal cost cannot be negative.').nullable().optional(),
+    scanDiscount: z.number().min(0, 'Scan discount cannot be negative.').nullable().optional(),
+    fundingMechanism: z.string().optional().nullable(),
+    rebateAmount: z.number().min(0, 'Rebate amount cannot be negative.').nullable().optional(),
+    estimatedVolume: z.number().int().min(0, 'Estimated volume cannot be negative.').nullable().optional(),
+    mechanic: z.string().optional().nullable(),
+    displayType: z.string().optional().nullable(),
+    featurePosition: z.string().optional().nullable(),
+    coopSupport: z.number().min(0, 'Co-op support cannot be negative.').nullable().optional(),
+    notes: z.string().optional().nullable(),
+  })
+  .passthrough();
 
 const createPromoSchema = z.object({
   title: z.string().min(3, 'Promo campaign name must be at least 3 characters.'),
@@ -35,6 +37,7 @@ const updatePromoSchema = z.object({
   startDate: z.string().refine((val) => !isNaN(Date.parse(val)), 'Valid start date is required.').optional(),
   endDate: z.string().refine((val) => !isNaN(Date.parse(val)), 'Valid end date is required.').optional(),
   notes: z.string().optional().nullable(),
+  expectedVersion: z.number().int().positive().optional(),
   lines: z.array(promoLineInputSchema).optional(),
 });
 

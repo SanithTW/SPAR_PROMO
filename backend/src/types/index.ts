@@ -36,8 +36,20 @@ export interface UserData {
   role: RoleType;
   departmentId?: string | null;
   active: boolean;
+  inAppAlerts?: boolean;
+  emailAlerts?: boolean;
   createdAt: Date;
   updatedAt: Date;
+}
+
+export interface PromoTypeData {
+  id: string;
+  code: string;
+  name: string;
+  description: string;
+  active: boolean;
+  createdAt?: Date;
+  updatedAt?: Date;
 }
 
 export interface ProductData {
@@ -66,7 +78,59 @@ export interface ProductData {
   updatedAt?: Date;
 }
 
-export interface PromoLineData {
+export interface PromoLineExtendedFields {
+  food?: string | null;
+  promo?: string | null;
+  from?: string | null;
+  to?: string | null;
+  days?: number | null;
+  dept?: string | null;
+  subDept?: string | null;
+  pClass?: string | null;
+  segment?: string | null;
+  dc?: string | null;
+  pos?: string | null;
+  barcode?: string | null;
+  desc?: string | null;
+  statusText?: string | null;
+  nmrp?: number | null;
+  normalMargin?: number | null;
+  supDisc?: number | null;
+  sparDisc?: number | null;
+  finalCost?: number | null;
+  sellingBeforeRound?: number | null;
+  sellingAfterRound?: number | null;
+  roundingMargin?: number | null;
+  finalMargin?: number | null;
+  savingOnNmrp?: number | null;
+  savingOnMrpPct?: number | null;
+  supplierName?: string | null;
+  comment?: string | null;
+  rank?: number | null;
+  avg3Months?: number | null;
+  previousMonth?: number | null;
+  lastYear?: number | null;
+  salesNet?: number | null;
+  depQty?: number | null;
+  subDepQty?: number | null;
+  productClassQty?: number | null;
+  segmentRank?: number | null;
+  avgPromoQty?: number | null;
+  avgPromoValue?: number | null;
+  sparContributionBase?: number | null;
+  incSales?: number | null;
+  salesIncreasePct?: number | null;
+  incSales5?: number | null;
+  forecastedQty?: number | null;
+  forecastedValue?: number | null;
+  totalSavings?: number | null;
+  supplierContribution?: number | null;
+  sparContribution?: number | null;
+  outlets?: string | null;
+  tabloid?: string | null;
+}
+
+export interface PromoLineData extends PromoLineExtendedFields {
   id: string;
   promoListId: string;
   productId: string;

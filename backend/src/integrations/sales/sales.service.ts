@@ -3,6 +3,7 @@ import { ProductSalesSummary, SalesFilterParams, SalesLineResponse } from './sal
 
 const PAGE_SIZE = 500;
 const MAX_LINES = 20000; // safety cap per product lookup
+const CACHE_TTL_MS = 5 * 60 * 1000; // 5-minute TTL cache
 
 function shiftMonth(ym: string, delta: number): string {
   const [y, m] = ym.split('-').map(Number);
@@ -11,20 +12,14 @@ function shiftMonth(ym: string, delta: number): string {
 }
 
 export class SalesService {
-  /**
-   * Aggregate actual sales data for a product code into a clean summary.
-   *
-   * Returns null when the product has no sales history (or the Sales API is unreachable),
-   * so the UI can say so instead of showing invented figures.
-   *
-   * Metrics are anchored on the latest month that has recorded sales for this product:
-   *  - previousMonthQty: units sold in that month
-   *  - lastYearQty:      units sold in the same month one year earlier
-   *  - avg3MonthsQty:    average monthly units over the 3 calendar months ending at that month
-   *                      (months with no sales count as 0)
-   */
+  private summaryCache = new Map<string, { data: ProductSalesSummary | null; expiresAt: number }>();
+
   public async getProductSalesSummary(productCode: string): Promise<ProductSalesSummary | null> {
     const cleanCode = productCode.trim().padStart(8, '0');
+    const cached = this.summaryCache.get(cleanCode);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.data;
+    }
 
     const lines: SalesLineResponse[] = [];
     let total = 0;
@@ -41,7 +36,10 @@ export class SalesService {
       return null;
     }
 
-    if (lines.length === 0) return null;
+    if (lines.length === 0) {
+      this.summaryCache.set(cleanCode, { data: null, expiresAt: Date.now() + 60_000 });
+      return null;
+    }
 
     let totalQuantity = 0;
     let totalValue = 0;
@@ -89,7 +87,7 @@ export class SalesService {
         amount: parseFloat(l.amount) || 0,
       }));
 
-    return {
+    const summary: ProductSalesSummary = {
       productCode: cleanCode,
       productDesc: lines[0].product_desc || `Product ${cleanCode}`,
       totalTransactions: total || lines.length,
@@ -110,6 +108,17 @@ export class SalesService {
       monthlyQty,
       recentSalesLines,
     };
+
+    this.summaryCache.set(cleanCode, { data: summary, expiresAt: Date.now() + CACHE_TTL_MS });
+    return summary;
+  }
+
+  public async getBatchProductSalesSummaries(codes: string[]): Promise<Record<string, ProductSalesSummary | null>> {
+    const unique = Array.from(new Set(codes.map((c) => c.trim()).filter(Boolean))).slice(0, 100);
+    const entries = await Promise.all(
+      unique.map(async (code) => [code, await this.getProductSalesSummary(code)] as const)
+    );
+    return Object.fromEntries(entries);
   }
 
 

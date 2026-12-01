@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext.js';
+import { forgotPasswordApi } from '../services/authService.js';
 import {
   User,
   Lock,
@@ -76,6 +77,10 @@ export function Login() {
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [activeRoleKey, setActiveRoleKey] = useState<RoleKey>('staff');
+  const [forgotOpen, setForgotOpen] = useState(false);
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [forgotSending, setForgotSending] = useState(false);
+  const [forgotMessage, setForgotMessage] = useState<string | null>(null);
 
   const from = (location.state as { from?: { pathname: string } })?.from?.pathname;
 
@@ -101,7 +106,7 @@ export function Login() {
         loginIdentifier = `${loginIdentifier}@spar.internal`;
       }
 
-      await login(loginIdentifier, password);
+      await login(loginIdentifier, password, rememberMe);
 
       if (from && from !== '/login') {
         navigate(from, { replace: true });
@@ -389,12 +394,17 @@ export function Login() {
                     <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
                       Password
                     </label>
-                    <a
-                      href="#admin-contact"
-                      className="text-[11px] font-semibold text-[#E31B23] hover:text-[#b5141a] hover:underline transition-colors"
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setForgotEmail(username);
+                        setForgotMessage(null);
+                        setForgotOpen(true);
+                      }}
+                      className="text-[11px] font-semibold text-[#E31B23] hover:text-[#b5141a] hover:underline transition-colors cursor-pointer"
                     >
                       Forgot password?
-                    </a>
+                    </button>
                   </div>
                   <div className="relative flex items-center">
                     <Lock size={17} className="absolute left-3.5 text-slate-400 pointer-events-none" />
@@ -471,6 +481,61 @@ export function Login() {
           </div>
         </div>
       </main>
+
+      {forgotOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+          <div className="w-full max-w-md rounded-3xl border border-slate-200 bg-white shadow-2xl overflow-hidden">
+            <div className="h-1 w-full bg-gradient-to-r from-[#E31B23] to-[#007D32]" />
+            <div className="p-6 space-y-4">
+              <div>
+                <h3 className="text-lg font-black text-slate-900">Request Password Reset</h3>
+                <p className="text-xs text-slate-500 mt-1">
+                  Enter your SPAR work email. Your System Administrator will receive an alert to reset your credentials.
+                </p>
+              </div>
+              {forgotMessage && (
+                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-900">
+                  {forgotMessage}
+                </div>
+              )}
+              <input
+                type="email"
+                value={forgotEmail}
+                onChange={(e) => setForgotEmail(e.target.value)}
+                placeholder="e.g. staff.fresh@spar.internal"
+                className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-sm text-slate-900 focus:border-[#007D32] focus:bg-white focus:outline-none"
+              />
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setForgotOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  disabled={forgotSending || !forgotEmail.trim()}
+                  onClick={async () => {
+                    setForgotSending(true);
+                    try {
+                      await forgotPasswordApi(forgotEmail.trim());
+                      setForgotMessage('Request submitted. Your System Administrator has been notified.');
+                    } catch (err) {
+                      setForgotMessage(err instanceof Error ? err.message : 'Could not send request.');
+                    } finally {
+                      setForgotSending(false);
+                    }
+                  }}
+                  className="px-4 py-2 rounded-xl bg-[#007D32] hover:bg-[#00682a] text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
+                >
+                  {forgotSending ? 'Sending...' : 'Notify Administrator'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

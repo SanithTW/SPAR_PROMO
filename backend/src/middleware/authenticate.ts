@@ -1,6 +1,6 @@
 import { Response, NextFunction } from 'express';
 import { AuthenticatedRequest } from '../types/index.js';
-import { verifyToken } from '../utils/jwt.js';
+import { hashToken, verifyToken } from '../utils/jwt.js';
 import { sendError } from '../utils/response.js';
 import { dbStore } from '../data/dbStore.js';
 
@@ -14,8 +14,11 @@ export async function authenticateUser(req: AuthenticatedRequest, res: Response,
   const token = authHeader.split(' ')[1];
 
   try {
-    // 1 & 2 & 3: Validate token & decode user identity
+    // 1 & 2 & 3: Validate token, revocation & decode user identity
     const decoded = verifyToken(token);
+    if (await dbStore.isTokenRevoked(hashToken(token))) {
+      return sendError(res, 'Session has been signed out. Please log in again.', 401);
+    }
 
     // 4 & 5: Verify user still exists in database and is active
     const user = await dbStore.findUserById(decoded.id);

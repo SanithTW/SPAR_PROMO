@@ -1558,6 +1558,7 @@ export const PromoEntry: React.FC = () => {
         endDate: effEndDate,
         notes: notes || entryComment || 'Created via Promo Entry',
         lines: lines.map((l) => ({
+          ...l,
           productId: l.productId,
           promoPrice: Number(l.promoPrice),
           dealCost: l.dealCost !== undefined && l.dealCost !== null ? Number(l.dealCost) : null,
@@ -1631,6 +1632,7 @@ export const PromoEntry: React.FC = () => {
           endDate: effEndDate,
           notes: notes || entryComment || 'Created via Promo Entry',
           lines: lines.map((l) => ({
+            ...l,
             productId: l.productId,
             promoPrice: Number(l.promoPrice),
             dealCost: l.dealCost !== undefined && l.dealCost !== null ? Number(l.dealCost) : null,

@@ -151,6 +151,44 @@ async function main() {
     }
   }
   console.log(`✅ Users seeded. Default development password: ${devPassword}`);
+
+  // 4. Seed Promotional Types
+  const promoTypes = [
+    {
+      code: PromoType.WEEKLY_LEAFLET,
+      name: 'Weekly Leaflet',
+      description: 'Standard 7-day printed flyer & digital circular',
+    },
+    {
+      code: PromoType.MONTHLY_CATALOGUE,
+      name: 'Monthly Catalogue',
+      description: 'Monthly promotional booklet / magazine publication',
+    },
+    {
+      code: PromoType.SEASONAL_CAMPAIGN,
+      name: 'Seasonal Campaign',
+      description: 'Braai weekend, Festive, Summer, or national holiday promotion',
+    },
+    {
+      code: PromoType.INSTORE_SPECIAL,
+      name: 'In-Store Special',
+      description: 'Store-level and department manager daily promotional markdown',
+    },
+    {
+      code: PromoType.CLEARANCE,
+      name: 'Clearance',
+      description: 'Inventory run-out, discontinued SKU clearance, and markdowns',
+    },
+  ];
+
+  for (const pt of promoTypes) {
+    await prisma.promoTypeConfig.upsert({
+      where: { code: pt.code },
+      update: { name: pt.name, description: pt.description, active: true },
+      create: { ...pt, active: true },
+    });
+  }
+  console.log('✅ Promo types seeded.');
   console.log('🚀 Seeding complete!');
 }
 

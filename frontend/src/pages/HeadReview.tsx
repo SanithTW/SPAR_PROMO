@@ -207,7 +207,8 @@ export const HeadReview: React.FC = () => {
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Head approval failed.';
-      alert(msg);
+      setFeedbackMessage({ type: 'error', text: msg });
+      setIsApproveModalOpen(false);
     } finally {
       setIsActionLoading(false);
     }

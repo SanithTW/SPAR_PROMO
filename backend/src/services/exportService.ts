@@ -261,6 +261,191 @@ export class ExportService {
   }
 
   /**
+   * Generate a consolidated multi-promo Excel workbook for batch exports.
+   */
+  public async generateBatchExcel(promos: PromoListData[]): Promise<Buffer> {
+    const workbook = new ExcelJS.Workbook();
+    workbook.creator = 'SPAR Promo Approval System';
+    workbook.created = new Date();
+
+    const summarySheet = workbook.addWorksheet('Campaign Summary', {
+      views: [{ showGridLines: true }],
+      pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1 },
+    });
+
+    summarySheet.mergeCells('A1:I1');
+    const banner = summarySheet.getCell('A1');
+    banner.value = `SPAR PROMO APPROVAL SYSTEM — APPROVED CAMPAIGNS BATCH EXPORT (${promos.length} LISTS)`;
+    banner.font = { name: 'Calibri', size: 13, bold: true, color: { argb: 'FFFFFFFF' } };
+    banner.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: '007D32' } };
+    banner.alignment = { vertical: 'middle', horizontal: 'center' };
+    summarySheet.getRow(1).height = 30;
+
+    const summaryHeaders = [
+      'Promo Code',
+      'Campaign Title',
+      'Department',
+      'Promo Type',
+      'Start Date',
+      'End Date',
+      'SKU Lines',
+      'Total Volume',
+      'Forecast Revenue (R)',
+    ];
+    const hRow = summarySheet.getRow(3);
+    hRow.values = summaryHeaders;
+    hRow.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+    hRow.eachCell((c) => {
+      c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: '1E293B' } };
+    });
+
+    let r = 4;
+    for (const p of promos) {
+      const row = summarySheet.getRow(r++);
+      row.values = [
+        p.promoCode,
+        p.title,
+        p.department?.name || p.departmentId,
+        p.promoType,
+        new Date(p.startDate).toISOString().slice(0, 10),
+        new Date(p.endDate).toISOString().slice(0, 10),
+        p.promoLines?.length || 0,
+        p.totalVolume || 0,
+        p.totalRevenue || 0,
+      ];
+      row.getCell(8).numFmt = '#,##0';
+      row.getCell(9).numFmt = '"R"#,##0.00';
+    }
+    summarySheet.columns.forEach((c, idx) => {
+      c.width = idx === 1 ? 34 : 18;
+    });
+
+    const linesSheet = workbook.addWorksheet('All Approved Lines', {
+      views: [{ showGridLines: true }],
+      pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1 },
+    });
+    const lineHeaders = [
+      'Promo Code',
+      'Campaign Title',
+      'Department',
+      'SKU',
+      'Product Name',
+      'Normal Retail',
+      'Promo Price',
+      'Discount %',
+      'Net Cost',
+      'Margin %',
+      'Est. Volume',
+      'Forecast Revenue',
+      'Mechanic',
+    ];
+    const lhRow = linesSheet.getRow(1);
+    lhRow.values = lineHeaders;
+    lhRow.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+    lhRow.eachCell((c) => {
+      c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: '007D32' } };
+    });
+
+    let lr = 2;
+    for (const p of promos) {
+      for (const l of p.promoLines || []) {
+        const row = linesSheet.getRow(lr++);
+        row.values = [
+          p.promoCode,
+          p.title,
+          p.department?.name || p.departmentId,
+          l.product?.sku || l.productId,
+          l.product?.name || '',
+          Number(l.product?.retailPrice || 0),
+          Number(l.promoPrice || 0),
+          (Number(l.discountPercent || 0)) / 100,
+          Number(l.netCost || 0),
+          (Number(l.marginPercent || 0)) / 100,
+          Number(l.estimatedVolume || 0),
+          Number(l.forecastRevenue || 0),
+          l.mechanic || '',
+        ];
+        [6, 7, 9, 12].forEach((ci) => {
+          row.getCell(ci).numFmt = '"R"#,##0.00';
+        });
+        [8, 10].forEach((ci) => {
+          row.getCell(ci).numFmt = '0.00%';
+        });
+        row.getCell(11).numFmt = '#,##0';
+      }
+    }
+    linesSheet.columns.forEach((c, idx) => {
+      c.width = idx === 1 || idx === 4 ? 30 : 15;
+    });
+
+    const buffer = await workbook.xlsx.writeBuffer();
+    return Buffer.from(buffer);
+  }
+
+  /**
+   * Generate a consolidated executive PDF report covering multiple approved promos.
+   */
+  public async generateBatchPdf(promos: PromoListData[]): Promise<Buffer> {
+    return new Promise((resolve, reject) => {
+      try {
+        const doc = new PDFDocument({
+          size: 'A4',
+          layout: 'landscape',
+          margin: 30,
+        });
+        const buffers: Buffer[] = [];
+        doc.on('data', (chunk) => buffers.push(chunk));
+        doc.on('end', () => resolve(Buffer.concat(buffers)));
+
+        doc.rect(0, 0, doc.page.width, 55).fill('#007D32');
+        doc
+          .fillColor('#FFFFFF')
+          .fontSize(15)
+          .font('Helvetica-Bold')
+          .text('SPAR PROMO APPROVAL SYSTEM — APPROVED CAMPAIGNS BATCH SUMMARY', 30, 18);
+        doc
+          .fontSize(9)
+          .font('Helvetica')
+          .text(
+            `Generated: ${new Date().toISOString().slice(0, 10)} | Total Campaigns: ${promos.length}`,
+            30,
+            37
+          );
+
+        let y = 75;
+        doc.fillColor('#1E293B').fontSize(9).font('Helvetica-Bold');
+        const cols = [30, 125, 310, 410, 505, 580, 645, 725];
+        const headers = ['Promo Code', 'Title', 'Department', 'Type', 'Period', 'Lines', 'Volume', 'Forecast Rev'];
+        headers.forEach((h, i) => doc.text(h, cols[i], y));
+        y += 16;
+        doc.moveTo(30, y - 3).lineTo(790, y - 3).strokeColor('#CBD5E1').stroke();
+
+        doc.font('Helvetica').fontSize(8.5);
+        for (const p of promos) {
+          if (y > 530) {
+            doc.addPage({ size: 'A4', layout: 'landscape', margin: 30 });
+            y = 40;
+          }
+          const period = `${new Date(p.startDate).toISOString().slice(0, 10)} → ${new Date(p.endDate).toISOString().slice(0, 10)}`;
+          doc.fillColor('#0F172A').text(p.promoCode, cols[0], y, { width: 90 });
+          doc.text(p.title, cols[1], y, { width: 180, ellipsis: true });
+          doc.text(p.department?.name || p.departmentId, cols[2], y, { width: 95 });
+          doc.text(p.promoType, cols[3], y, { width: 90 });
+          doc.text(period, cols[4], y, { width: 70 });
+          doc.text(String(p.promoLines?.length || 0), cols[5], y, { width: 55 });
+          doc.text((p.totalVolume || 0).toLocaleString(), cols[6], y, { width: 70 });
+          doc.text(`R${Number(p.totalRevenue || 0).toFixed(2)}`, cols[7], y, { width: 70 });
+          y += 18;
+        }
+
+        doc.end();
+      } catch (err) {
+        reject(err);
+      }
+    });
+  }
+
+  /**
    * Generate professional PDF report for an approved promotional list.
    */
   public async generatePdf(promo: PromoListData): Promise<Buffer> {
@@ -618,6 +803,7 @@ export class ExportService {
     const buffer = await workbook.xlsx.writeBuffer();
     return Buffer.from(buffer);
   }
+
 }
 
 export const exportService = new ExportService();

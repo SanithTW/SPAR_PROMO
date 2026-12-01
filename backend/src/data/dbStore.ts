@@ -1,17 +1,51 @@
 import { RoleType, PromoStatus, PromoType } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { config } from '../config/index.js';
-import { DepartmentData, UserData, PromoListData, ProductData, PromoLineData, ApprovalData, DashboardSummaryResponse, NotificationData } from '../types/index.js';
+import {
+  DepartmentData,
+  UserData,
+  PromoListData,
+  ProductData,
+  PromoLineData,
+  PromoLineExtendedFields,
+  PromoTypeData,
+  ApprovalData,
+  DashboardSummaryResponse,
+  NotificationData,
+} from '../types/index.js';
 import { calculateLineMetrics, calculatePromoTotals } from '../services/calculationService.js';
+
+const EXTENDED_LINE_KEYS: Array<keyof PromoLineExtendedFields> = [
+  'food', 'promo', 'from', 'to', 'days', 'dept', 'subDept', 'pClass', 'segment',
+  'dc', 'pos', 'barcode', 'desc', 'statusText', 'nmrp', 'normalMargin', 'supDisc',
+  'sparDisc', 'finalCost', 'sellingBeforeRound', 'sellingAfterRound', 'roundingMargin',
+  'finalMargin', 'savingOnNmrp', 'savingOnMrpPct', 'supplierName', 'comment', 'rank',
+  'avg3Months', 'previousMonth', 'lastYear', 'salesNet', 'depQty', 'subDepQty',
+  'productClassQty', 'segmentRank', 'avgPromoQty', 'avgPromoValue', 'sparContributionBase',
+  'incSales', 'salesIncreasePct', 'incSales5', 'forecastedQty', 'forecastedValue',
+  'totalSavings', 'supplierContribution', 'sparContribution', 'outlets', 'tabloid',
+];
+
+function extractExtendedLineFields(input: Record<string, unknown>): PromoLineExtendedFields {
+  const out: Record<string, unknown> = {};
+  for (const key of EXTENDED_LINE_KEYS) {
+    if (input[key] !== undefined) {
+      out[key] = input[key];
+    }
+  }
+  return out as PromoLineExtendedFields;
+}
 
 class DbStore {
   public departments: DepartmentData[] = [];
   public users: UserData[] = [];
   public products: ProductData[] = [];
+  public promoTypes: PromoTypeData[] = [];
   public promoLines: PromoLineData[] = [];
   public promoLists: PromoListData[] = [];
   public approvals: ApprovalData[] = [];
   public notifications: NotificationData[] = [];
+  public revokedTokens: Array<{ tokenHash: string; expiresAt: Date }> = [];
 
 
   public auditLogs: Array<{
@@ -474,7 +508,54 @@ class DbStore {
       },
     ];
 
-    // 5. Promo lines and approvals start empty (no sample data)
+    // 5. Promo types, promo lines, and approvals
+    this.promoTypes = [
+      {
+        id: 'ptype-weekly',
+        code: PromoType.WEEKLY_LEAFLET,
+        name: 'Weekly Leaflet',
+        description: 'Standard 7-day printed flyer & digital circular',
+        active: true,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+      {
+        id: 'ptype-monthly',
+        code: PromoType.MONTHLY_CATALOGUE,
+        name: 'Monthly Catalogue',
+        description: 'Monthly promotional booklet / magazine publication',
+        active: true,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+      {
+        id: 'ptype-seasonal',
+        code: PromoType.SEASONAL_CAMPAIGN,
+        name: 'Seasonal Campaign',
+        description: 'Braai weekend, Festive, Summer, or national holiday promotion',
+        active: true,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+      {
+        id: 'ptype-instore',
+        code: PromoType.INSTORE_SPECIAL,
+        name: 'In-Store Special',
+        description: 'Store-level and department manager daily promotional markdown',
+        active: true,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+      {
+        id: 'ptype-clearance',
+        code: PromoType.CLEARANCE,
+        name: 'Clearance',
+        description: 'Inventory run-out, discontinued SKU clearance, and markdowns',
+        active: true,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    ];
     this.promoLines = [];
     this.approvals = [];
 
@@ -710,6 +791,41 @@ class DbStore {
     user.updatedAt = new Date();
   }
 
+  public async updateUserPreferences(
+    id: string,
+    prefs: { inAppAlerts?: boolean; emailAlerts?: boolean }
+  ): Promise<{ inAppAlerts: boolean; emailAlerts: boolean }> {
+    await this.initStore();
+    const user = this.users.find((u) => u.id === id);
+    if (!user) {
+      throw new Error('User not found');
+    }
+    if (typeof prefs.inAppAlerts === 'boolean') user.inAppAlerts = prefs.inAppAlerts;
+    if (typeof prefs.emailAlerts === 'boolean') user.emailAlerts = prefs.emailAlerts;
+    user.updatedAt = new Date();
+    return {
+      inAppAlerts: user.inAppAlerts !== false,
+      emailAlerts: user.emailAlerts !== false,
+    };
+  }
+
+  public async revokeToken(tokenHash: string, expiresAt: Date): Promise<void> {
+    await this.initStore();
+    const now = new Date();
+    this.revokedTokens = this.revokedTokens.filter((t) => new Date(t.expiresAt) > now);
+    if (!this.revokedTokens.some((t) => t.tokenHash === tokenHash)) {
+      this.revokedTokens.push({ tokenHash, expiresAt });
+    }
+  }
+
+  public async isTokenRevoked(tokenHash: string): Promise<boolean> {
+    await this.initStore();
+    const now = new Date();
+    return this.revokedTokens.some(
+      (t) => t.tokenHash === tokenHash && new Date(t.expiresAt) > now
+    );
+  }
+
   // ----------------------------------------------------
   // Department Operations
   // ----------------------------------------------------
@@ -880,9 +996,14 @@ class DbStore {
     departmentId?: string;
     search?: string;
     limit?: number;
+    includeInactive?: boolean;
   }): Promise<ProductData[]> {
     await this.initStore();
     let result = [...this.products];
+
+    if (!options?.includeInactive) {
+      result = result.filter((p) => p.isActive !== false);
+    }
 
     if (options?.departmentId) {
       result = result.filter((p) => p.departmentId === options.departmentId);
@@ -894,6 +1015,7 @@ class DbStore {
         (p) =>
           p.name.toLowerCase().includes(q) ||
           p.sku.toLowerCase().includes(q) ||
+          (p.dcCode && p.dcCode.toLowerCase().includes(q)) ||
           (p.barcode && p.barcode.toLowerCase().includes(q)) ||
           p.category.toLowerCase().includes(q)
       );
@@ -922,46 +1044,132 @@ class DbStore {
       (p) => p.id === product.id || p.sku === product.sku
     );
     if (idx >= 0) {
-      this.products[idx] = { ...this.products[idx], ...product };
+      this.products[idx] = { ...this.products[idx], ...product, updatedAt: new Date() };
       return { ...this.products[idx] };
     } else {
-      this.products.push({ ...product });
-      return { ...product };
+      const created = { ...product, createdAt: product.createdAt || new Date(), updatedAt: new Date() };
+      this.products.push(created);
+      return { ...created };
     }
+  }
+
+  public async createProduct(data: {
+    sku: string;
+    barcode?: string | null;
+    dcCode?: string | null;
+    name: string;
+    category: string;
+    departmentId: string;
+    baseCost: number;
+    retailPrice: number;
+    vatRate?: number;
+    uom?: string;
+    supplierName?: string | null;
+    isActive?: boolean;
+  }): Promise<ProductData> {
+    await this.initStore();
+    const skuClean = data.sku.trim();
+    if (this.products.some((p) => p.sku.toLowerCase() === skuClean.toLowerCase())) {
+      throw new Error(`Product with SKU '${skuClean}' already exists.`);
+    }
+    const dept = this.departments.find((d) => d.id === data.departmentId);
+    if (!dept) {
+      throw new Error(`Department '${data.departmentId}' not found.`);
+    }
+    const product: ProductData = {
+      id: `prod-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      sku: skuClean,
+      barcode: data.barcode || null,
+      dcCode: data.dcCode || null,
+      name: data.name.trim(),
+      category: data.category.trim(),
+      departmentId: data.departmentId,
+      departmentName: dept.name,
+      baseCost: Number(data.baseCost),
+      retailPrice: Number(data.retailPrice),
+      vatRate: data.vatRate !== undefined ? Number(data.vatRate) : 15,
+      uom: data.uom || 'EA',
+      supplierName: data.supplierName || null,
+      isActive: data.isActive !== undefined ? data.isActive : true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    this.products.unshift(product);
+    return { ...product };
+  }
+
+  public async updateProduct(
+    id: string,
+    data: Partial<Omit<ProductData, 'id' | 'createdAt'>>
+  ): Promise<ProductData> {
+    await this.initStore();
+    const idx = this.products.findIndex((p) => p.id === id || p.sku === id);
+    if (idx === -1) {
+      throw new Error('Product not found.');
+    }
+    if (data.sku && data.sku.trim().toLowerCase() !== this.products[idx].sku.toLowerCase()) {
+      if (this.products.some((p, i) => i !== idx && p.sku.toLowerCase() === data.sku!.trim().toLowerCase())) {
+        throw new Error(`Product with SKU '${data.sku}' already exists.`);
+      }
+    }
+    this.products[idx] = {
+      ...this.products[idx],
+      ...data,
+      updatedAt: new Date(),
+    };
+    return { ...this.products[idx] };
+  }
+
+  public async setProductActive(id: string, isActive: boolean): Promise<ProductData> {
+    return this.updateProduct(id, { isActive });
   }
 
   // ----------------------------------------------------
   // Promo Types
   // ----------------------------------------------------
 
-  public async findPromoTypes() {
-    return [
-      {
-        code: PromoType.WEEKLY_LEAFLET,
-        name: 'Weekly Leaflet',
-        description: 'Standard 7-day printed flyer & digital circular',
-      },
-      {
-        code: PromoType.MONTHLY_CATALOGUE,
-        name: 'Monthly Catalogue',
-        description: 'Monthly promotional booklet / magazine publication',
-      },
-      {
-        code: PromoType.SEASONAL_CAMPAIGN,
-        name: 'Seasonal Campaign',
-        description: 'Braai weekend, Festive, Summer, or national holiday promotion',
-      },
-      {
-        code: PromoType.INSTORE_SPECIAL,
-        name: 'In-Store Special',
-        description: 'Store-level and department manager daily promotional markdown',
-      },
-      {
-        code: PromoType.CLEARANCE,
-        name: 'Clearance',
-        description: 'Inventory run-out, discontinued SKU clearance, and markdowns',
-      },
-    ];
+  public async findPromoTypes(includeInactive = false): Promise<PromoTypeData[]> {
+    await this.initStore();
+    const list = includeInactive ? this.promoTypes : this.promoTypes.filter((pt) => pt.active !== false);
+    return list.map((pt) => ({ ...pt }));
+  }
+
+  public async createPromoType(data: { code: string; name: string; description: string }): Promise<PromoTypeData> {
+    await this.initStore();
+    const code = data.code.trim().toUpperCase().replace(/\s+/g, '_');
+    if (this.promoTypes.some((pt) => pt.code.toUpperCase() === code)) {
+      throw new Error(`Promo type code '${code}' already exists.`);
+    }
+    const created: PromoTypeData = {
+      id: `ptype-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      code,
+      name: data.name.trim(),
+      description: data.description.trim(),
+      active: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    this.promoTypes.push(created);
+    return { ...created };
+  }
+
+  public async updatePromoType(
+    code: string,
+    data: { name?: string; description?: string; active?: boolean }
+  ): Promise<PromoTypeData> {
+    await this.initStore();
+    const idx = this.promoTypes.findIndex((pt) => pt.code.toUpperCase() === code.trim().toUpperCase());
+    if (idx === -1) {
+      throw new Error(`Promo type '${code}' not found.`);
+    }
+    this.promoTypes[idx] = {
+      ...this.promoTypes[idx],
+      ...(data.name !== undefined ? { name: data.name.trim() } : {}),
+      ...(data.description !== undefined ? { description: data.description.trim() } : {}),
+      ...(data.active !== undefined ? { active: data.active } : {}),
+      updatedAt: new Date(),
+    };
+    return { ...this.promoTypes[idx] };
   }
 
   // ----------------------------------------------------
@@ -1035,20 +1243,22 @@ class DbStore {
       endDate: string | Date;
       notes?: string | null;
       departmentId?: string;
-      lines?: Array<{
-        productId: string;
-        promoPrice: number;
-        dealCost?: number | null;
-        scanDiscount?: number | null;
-        fundingMechanism?: string | null;
-        rebateAmount?: number | null;
-        estimatedVolume?: number | null;
-        mechanic?: string | null;
-        displayType?: string | null;
-        featurePosition?: string | null;
-        coopSupport?: number | null;
-        notes?: string | null;
-      }>;
+      lines?: Array<
+        {
+          productId: string;
+          promoPrice: number;
+          dealCost?: number | null;
+          scanDiscount?: number | null;
+          fundingMechanism?: string | null;
+          rebateAmount?: number | null;
+          estimatedVolume?: number | null;
+          mechanic?: string | null;
+          displayType?: string | null;
+          featurePosition?: string | null;
+          coopSupport?: number | null;
+          notes?: string | null;
+        } & PromoLineExtendedFields
+      >;
     },
     user: {
       id: string;
@@ -1142,6 +1352,7 @@ class DbStore {
         });
 
         const lineId = `line-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`;
+        const extended = extractExtendedLineFields(lineInput as unknown as Record<string, unknown>);
         this.promoLines.push({
           id: lineId,
           promoListId: newPromo.id,
@@ -1159,6 +1370,7 @@ class DbStore {
           coopSupport: lineInput.coopSupport !== undefined && lineInput.coopSupport !== null ? Number(lineInput.coopSupport) : 0,
           notes: lineInput.notes || null,
           ...metrics,
+          ...extended,
           createdAt: new Date(),
           updatedAt: new Date(),
         });
@@ -1185,20 +1397,23 @@ class DbStore {
       startDate?: string | Date;
       endDate?: string | Date;
       notes?: string | null;
-      lines?: Array<{
-        productId: string;
-        promoPrice: number;
-        dealCost?: number | null;
-        scanDiscount?: number | null;
-        fundingMechanism?: string | null;
-        rebateAmount?: number | null;
-        estimatedVolume?: number | null;
-        mechanic?: string | null;
-        displayType?: string | null;
-        featurePosition?: string | null;
-        coopSupport?: number | null;
-        notes?: string | null;
-      }>;
+      expectedVersion?: number;
+      lines?: Array<
+        {
+          productId: string;
+          promoPrice: number;
+          dealCost?: number | null;
+          scanDiscount?: number | null;
+          fundingMechanism?: string | null;
+          rebateAmount?: number | null;
+          estimatedVolume?: number | null;
+          mechanic?: string | null;
+          displayType?: string | null;
+          featurePosition?: string | null;
+          coopSupport?: number | null;
+          notes?: string | null;
+        } & PromoLineExtendedFields
+      >;
     },
     user: {
       id: string;
@@ -1229,6 +1444,9 @@ class DbStore {
     }
     if (promo.status === PromoStatus.APPROVED) {
       throw new Error('Cannot edit promo list: Approved promotional lists are locked and read-only.');
+    }
+    if (data.expectedVersion !== undefined && promo.version !== data.expectedVersion) {
+      throw new Error(`Version conflict: Promo list is at v${promo.version}, expected v${data.expectedVersion}. Please refresh.`);
     }
 
     if (data.title && data.title.trim()) promo.title = data.title.trim();
@@ -1266,6 +1484,7 @@ class DbStore {
         });
 
         const lineId = `line-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`;
+        const extended = extractExtendedLineFields(lineInput as unknown as Record<string, unknown>);
         newLines.push({
           id: lineId,
           promoListId: promo.id,
@@ -1283,6 +1502,7 @@ class DbStore {
           coopSupport: lineInput.coopSupport !== undefined && lineInput.coopSupport !== null ? Number(lineInput.coopSupport) : 0,
           notes: lineInput.notes || null,
           ...metrics,
+          ...extended,
           createdAt: new Date(),
           updatedAt: new Date(),
         });

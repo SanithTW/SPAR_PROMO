@@ -6,7 +6,7 @@ import { AlertTriangle, Download, List as ListIcon, Search } from 'lucide-react'
 import { PageHeader } from '../components/layout/PageHeader.js';
 import { Button } from '../components/common/Button.js';
 import { PromoLine, PromoList } from '../types/index.js';
-import { fetchApprovedPromos, fetchDepartments } from '../services/promoService.js';
+import { fetchApprovedPromoLines, fetchDepartments } from '../services/promoService.js';
 import { formatDate, formatZar } from '../utils/formatters.js';
 import { promoTypeLabel } from '../utils/promoLinks.js';
 import { useAuth } from '../contexts/AuthContext.js';
@@ -16,18 +16,7 @@ interface ListRow extends Omit<PromoLine, 'promo'> {
   promo: PromoList;
 }
 
-const PAGE_SIZE = 100; // the largest page the approved-promos endpoint returns
-
-/** Loads every approved promo list, following the pages until all are fetched. */
-async function fetchAllApprovedPromos(): Promise<PromoList[]> {
-  const first = await fetchApprovedPromos({ page: 1, pageSize: PAGE_SIZE });
-  const rest = await Promise.all(
-    Array.from({ length: Math.max(0, first.totalPages - 1) }, (_, i) =>
-      fetchApprovedPromos({ page: i + 2, pageSize: PAGE_SIZE })
-    )
-  );
-  return [first, ...rest].flatMap((p) => p.items);
-}
+/** Loads approved promo lines from the backend server endpoint. */
 
 const money = (p: { value: unknown }) => (p.value != null && p.value !== '' ? formatZar(p.value as number) : '—');
 const percent = (p: { value: unknown }) => (p.value != null ? `${Number(p.value).toFixed(1)}%` : '—');
@@ -40,7 +29,8 @@ export const PromoLines: React.FC = () => {
   const canOpenPromo = hasRole(['MARKETING', 'ADMIN']);
   const gridRef = useRef<AgGridReact<ListRow>>(null);
 
-  const [promos, setPromos] = useState<PromoList[]>([]);
+  const [rows, setRows] = useState<ListRow[]>([]);
+  const [promoCount, setPromoCount] = useState(0);
   const [departments, setDepartments] = useState<{ id: string; name: string }[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -51,30 +41,29 @@ export const PromoLines: React.FC = () => {
     setIsLoading(true);
     setError(null);
     try {
-      setPromos(await fetchAllApprovedPromos());
+      const res = await fetchApprovedPromoLines({
+        departmentId: departmentId || undefined,
+        page: 1,
+        pageSize: 500,
+      });
+      setRows(res.items.map(({ line, promo }) => ({ ...line, promo })));
+      setPromoCount(res.promoCount);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load promo lines.');
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [departmentId]);
 
   useEffect(() => {
     load();
+  }, [load]);
+
+  useEffect(() => {
     fetchDepartments()
       .then(setDepartments)
       .catch(() => setDepartments([]));
-  }, [load]);
-
-  const rows = useMemo<ListRow[]>(
-    () =>
-      promos
-        .filter((p) => !departmentId || p.departmentId === departmentId)
-        .flatMap((promo) => (promo.promoLines ?? []).map((line) => ({ ...line, promo }))),
-    [promos, departmentId]
-  );
-
-  const promoCount = useMemo(() => new Set(rows.map((r) => r.promo.id)).size, [rows]);
+  }, []);
 
   const columnDefs = useMemo<ColDef<ListRow>[]>(
     () => [

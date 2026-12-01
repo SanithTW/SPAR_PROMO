@@ -218,3 +218,51 @@ export async function resetPassword(req: AuthenticatedRequest, res: Response, ne
     return sendError(res, message, 400);
   }
 }
+
+export async function getMyPreferences(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  try {
+    if (!req.user) {
+      return sendError(res, 'Unauthorized', 401);
+    }
+    const user = await dbStore.findUserById(req.user.id);
+    if (!user) {
+      return sendError(res, 'User not found', 404);
+    }
+    return sendSuccess(res, {
+      inAppAlerts: user.inAppAlerts !== false,
+      emailAlerts: user.emailAlerts !== false,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateMyPreferences(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  try {
+    if (!req.user) {
+      return sendError(res, 'Unauthorized', 401);
+    }
+    const { inAppAlerts, emailAlerts } = req.body || {};
+    if (inAppAlerts !== undefined && typeof inAppAlerts !== 'boolean') {
+      return sendError(res, 'inAppAlerts must be a boolean.', 400);
+    }
+    if (emailAlerts !== undefined && typeof emailAlerts !== 'boolean') {
+      return sendError(res, 'emailAlerts must be a boolean.', 400);
+    }
+
+    const updated = await dbStore.updateUserPreferences(req.user.id, { inAppAlerts, emailAlerts });
+
+    await dbStore.logAudit({
+      entityType: 'User',
+      entityId: req.user.id,
+      action: 'PREFERENCES_UPDATED',
+      performedById: req.user.id,
+      details: `Updated notification preferences (inAppAlerts=${updated.inAppAlerts}, emailAlerts=${updated.emailAlerts})`,
+      ipAddress: req.ip,
+    });
+
+    return sendSuccess(res, updated, 'Notification preferences saved successfully');
+  } catch (err) {
+    next(err);
+  }
+}

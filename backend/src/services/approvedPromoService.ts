@@ -1,6 +1,6 @@
 import { RoleType, PromoStatus } from '@prisma/client';
 import { dbStore } from '../data/dbStore.js';
-import { PromoListData, UserTokenPayload } from '../types/index.js';
+import { PromoLineData, PromoListData, UserTokenPayload } from '../types/index.js';
 
 export interface ApprovedPromoFilterOptions {
   search?: string;
@@ -131,4 +131,111 @@ export async function getApprovedPromoById(
   }
 
   return promo;
+}
+
+export interface ApprovedLineRow {
+  line: PromoLineData;
+  promo: {
+    id: string;
+    promoCode: string;
+    title: string;
+    promoType: PromoListData['promoType'];
+    startDate: Date;
+    endDate: Date;
+    status: PromoStatus;
+    version: number;
+    department?: PromoListData['department'];
+    creator?: PromoListData['creator'];
+    headApprover?: PromoListData['headApprover'];
+    headApprovedAt?: Date | null;
+  };
+}
+
+export async function getApprovedPromoLines(
+  user: UserTokenPayload,
+  filters: ApprovedPromoFilterOptions = {}
+) {
+  // Load all matching approved promo lists across pages
+  const first = await getApprovedPromos(user, {
+    departmentId: filters.departmentId,
+    promoType: filters.promoType,
+    startDate: filters.startDate,
+    endDate: filters.endDate,
+    page: 1,
+    pageSize: 100,
+  });
+
+  const allPromos = [...first.items];
+  for (let p = 2; p <= first.totalPages; p++) {
+    const next = await getApprovedPromos(user, {
+      departmentId: filters.departmentId,
+      promoType: filters.promoType,
+      startDate: filters.startDate,
+      endDate: filters.endDate,
+      page: p,
+      pageSize: 100,
+    });
+    allPromos.push(...next.items);
+  }
+
+  let rows: ApprovedLineRow[] = [];
+  for (const promo of allPromos) {
+    const promoMeta = {
+      id: promo.id,
+      promoCode: promo.promoCode,
+      title: promo.title,
+      promoType: promo.promoType,
+      startDate: promo.startDate,
+      endDate: promo.endDate,
+      status: promo.status,
+      version: promo.version,
+      department: promo.department,
+      creator: promo.creator,
+      headApprover: promo.headApprover,
+      headApprovedAt: promo.headApprovedAt,
+    };
+    for (const line of promo.promoLines || []) {
+      rows.push({
+        line: line as ApprovedLineRow['line'],
+        promo: promoMeta,
+      });
+    }
+  }
+
+  if (filters.search && filters.search.trim()) {
+    const q = filters.search.trim().toLowerCase();
+    rows = rows.filter(({ line, promo }) => {
+      const haystack = [
+        promo.promoCode,
+        promo.title,
+        promo.department?.name,
+        line.product?.sku,
+        line.product?.dcCode,
+        line.product?.name,
+        line.product?.category,
+        line.mechanic,
+        line.fundingMechanism,
+        line.notes,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }
+
+  const total = rows.length;
+  const page = Math.max(1, Number(filters.page) || 1);
+  const pageSize = Math.min(500, Math.max(1, Number(filters.pageSize) || 100));
+  const totalPages = Math.ceil(total / pageSize) || 1;
+  const startIndex = (page - 1) * pageSize;
+
+  return {
+    items: rows.slice(startIndex, startIndex + pageSize),
+    total,
+    promoCount: allPromos.length,
+    page,
+    pageSize,
+    totalPages,
+  };
 }

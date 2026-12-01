@@ -1,6 +1,6 @@
 import { PromoStatus, RoleType, PromoType } from '@prisma/client';
 import { dbStore } from '../data/dbStore.js';
-import { PromoListData, UserTokenPayload } from '../types/index.js';
+import { PromoLineExtendedFields, PromoListData, UserTokenPayload } from '../types/index.js';
 import * as productService from './productService.js';
 
 export interface PromoFilterOptions {
@@ -54,20 +54,22 @@ export async function createPromoList(
     endDate: string | Date;
     notes?: string | null;
     departmentId?: string;
-    lines?: Array<{
-      productId: string;
-      promoPrice: number;
-      dealCost?: number | null;
-      scanDiscount?: number | null;
-      fundingMechanism?: string | null;
-      rebateAmount?: number | null;
-      estimatedVolume?: number | null;
-      mechanic?: string | null;
-      displayType?: string | null;
-      featurePosition?: string | null;
-      coopSupport?: number | null;
-      notes?: string | null;
-    }>;
+    lines?: Array<
+      {
+        productId: string;
+        promoPrice: number;
+        dealCost?: number | null;
+        scanDiscount?: number | null;
+        fundingMechanism?: string | null;
+        rebateAmount?: number | null;
+        estimatedVolume?: number | null;
+        mechanic?: string | null;
+        displayType?: string | null;
+        featurePosition?: string | null;
+        coopSupport?: number | null;
+        notes?: string | null;
+      } & PromoLineExtendedFields
+    >;
   },
   user: UserTokenPayload
 ): Promise<PromoListData> {
@@ -96,20 +98,23 @@ export async function updatePromoList(
     startDate?: string | Date;
     endDate?: string | Date;
     notes?: string | null;
-    lines?: Array<{
-      productId: string;
-      promoPrice: number;
-      dealCost?: number | null;
-      scanDiscount?: number | null;
-      fundingMechanism?: string | null;
-      rebateAmount?: number | null;
-      estimatedVolume?: number | null;
-      mechanic?: string | null;
-      displayType?: string | null;
-      featurePosition?: string | null;
-      coopSupport?: number | null;
-      notes?: string | null;
-    }>;
+    expectedVersion?: number;
+    lines?: Array<
+      {
+        productId: string;
+        promoPrice: number;
+        dealCost?: number | null;
+        scanDiscount?: number | null;
+        fundingMechanism?: string | null;
+        rebateAmount?: number | null;
+        estimatedVolume?: number | null;
+        mechanic?: string | null;
+        displayType?: string | null;
+        featurePosition?: string | null;
+        coopSupport?: number | null;
+        notes?: string | null;
+      } & PromoLineExtendedFields
+    >;
   },
   user: UserTokenPayload
 ): Promise<PromoListData> {

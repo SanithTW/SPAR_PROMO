@@ -1,8 +1,10 @@
 import { Response, NextFunction } from 'express';
 import { AuthenticatedRequest, RoleType, PromoStatus } from '../types/index.js';
 import * as promoService from '../services/promoService.js';
+import * as approvedPromoService from '../services/approvedPromoService.js';
 import { exportService } from '../services/exportService.js';
 import { sendError } from '../utils/response.js';
+import { dbStore } from '../data/dbStore.js';
 
 /**
  * Validates user permissions against a specific promo to prevent IDOR vulnerabilities.
@@ -137,19 +139,97 @@ export async function fillSpecialPromoExcelDirect(req: AuthenticatedRequest, res
       return sendError(res, 'At least one promotional line is required to fill Special Promo Excel.', 400);
     }
 
+    const today = new Date().toISOString().split('T')[0];
+    const resolvedStart = typeof fromDate === 'string' && !isNaN(Date.parse(fromDate)) ? fromDate : today;
+    const resolvedEnd = typeof toDate === 'string' && !isNaN(Date.parse(toDate)) ? toDate : resolvedStart;
+
     const excelBuffer = await exportService.fillSpecialPromoExcel({
       lines,
       promoType: promoType || 'Special Promo',
-      startDate: fromDate || '2026-10-01',
-      endDate: toDate || '2026-10-30',
+      startDate: resolvedStart,
+      endDate: resolvedEnd,
       title: title || 'Special Promo',
     });
 
-    const safeFilename = `Special_Promo_${new Date().toISOString().split('T')[0]}.xlsx`;
+    if (req.user) {
+      await dbStore.logAudit({
+        entityType: 'Export',
+        action: 'SPECIAL_EXCEL_EXPORTED',
+        performedById: req.user.id,
+        details: `Exported direct Special Promo Excel with ${lines.length} line(s) (${resolvedStart} to ${resolvedEnd})`,
+        ipAddress: req.ip,
+      });
+    }
+
+    const safeFilename = `Special_Promo_${today}.xlsx`;
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}"`);
     res.setHeader('Content-Length', excelBuffer.length);
 
+    return res.status(200).send(excelBuffer);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function exportBatchApprovedPromos(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  try {
+    if (!req.user) {
+      return sendError(res, 'Authentication required to export promotional data.', 401);
+    }
+
+    const { search, departmentId, promoType, startDate, endDate, format } = req.query;
+    const exportFormat = String(format || 'excel').toLowerCase() === 'pdf' ? 'pdf' : 'excel';
+
+    const first = await approvedPromoService.getApprovedPromos(req.user, {
+      search: search as string | undefined,
+      departmentId: departmentId as string | undefined,
+      promoType: promoType as string | undefined,
+      startDate: startDate as string | undefined,
+      endDate: endDate as string | undefined,
+      page: 1,
+      pageSize: 100,
+    });
+
+    const promos = [...first.items];
+    for (let p = 2; p <= first.totalPages; p++) {
+      const nextPage = await approvedPromoService.getApprovedPromos(req.user, {
+        search: search as string | undefined,
+        departmentId: departmentId as string | undefined,
+        promoType: promoType as string | undefined,
+        startDate: startDate as string | undefined,
+        endDate: endDate as string | undefined,
+        page: p,
+        pageSize: 100,
+      });
+      promos.push(...nextPage.items);
+    }
+
+    if (promos.length === 0) {
+      return sendError(res, 'No approved promotional lists match the selected filters.', 404);
+    }
+
+    await dbStore.logAudit({
+      entityType: 'Export',
+      action: `BATCH_${exportFormat.toUpperCase()}_EXPORTED`,
+      performedById: req.user.id,
+      details: `Batch exported ${promos.length} approved promo list(s) as ${exportFormat.toUpperCase()}`,
+      ipAddress: req.ip,
+    });
+
+    const stamp = new Date().toISOString().split('T')[0];
+    if (exportFormat === 'pdf') {
+      const pdfBuffer = await exportService.generateBatchPdf(promos);
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="approved_promos_batch_${stamp}.pdf"`);
+      res.setHeader('Content-Length', pdfBuffer.length);
+      return res.status(200).send(pdfBuffer);
+    }
+
+    const excelBuffer = await exportService.generateBatchExcel(promos);
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="approved_promos_batch_${stamp}.xlsx"`);
+    res.setHeader('Content-Length', excelBuffer.length);
     return res.status(200).send(excelBuffer);
   } catch (err) {
     next(err);

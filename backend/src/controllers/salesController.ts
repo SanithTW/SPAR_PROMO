@@ -39,3 +39,16 @@ export async function listSales(req: AuthenticatedRequest, res: Response, next: 
     next(err);
   }
 }
+
+export async function getBatchProductSales(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  try {
+    const { codes } = req.body || {};
+    if (!Array.isArray(codes) || codes.length === 0) {
+      return sendError(res, 'A non-empty codes array is required.', 400);
+    }
+    const map = await salesService.getBatchProductSalesSummaries(codes.map(String));
+    return sendSuccess(res, map, 'Batch product sales retrieved successfully.');
+  } catch (err) {
+    next(err);
+  }
+}

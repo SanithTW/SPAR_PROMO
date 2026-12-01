@@ -13,6 +13,7 @@ import {
   fetchDepartments,
   exportPromoExcel,
   exportPromoPdf,
+  exportBatchApprovedPromos,
 } from '../services/promoService.js';
 import { formatDate, formatZar } from '../utils/formatters.js';
 import { promoTypeLabel } from '../utils/promoLinks.js';
@@ -708,14 +709,78 @@ export const ApprovedPromos: React.FC = () => {
         description="View promotional lists that have received final Head approval."
         breadcrumbs={[{ label: 'Home', href: '/' }, { label: 'Approved Promos' }]}
         actions={
-          <Button
-            variant="outline"
-            size="sm"
-            leftIcon={<Download className="w-4 h-4" />}
-            onClick={() => alert('Batch export to Excel and PDF will be implemented in the Export phase.')}
-          >
-            Export All (Upcoming)
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              leftIcon={<FileSpreadsheet className="w-4 h-4" />}
+              isLoading={exportingId === 'batch' && exportType === 'excel'}
+              disabled={!!exportingId || promos.length === 0}
+              onClick={async () => {
+                setExportingId('batch');
+                setExportType('excel');
+                setExportMessage(null);
+                try {
+                  await exportBatchApprovedPromos(
+                    {
+                      search: searchQuery.trim() || undefined,
+                      departmentId: departmentFilter || undefined,
+                      promoType: promoTypeFilter || undefined,
+                      startDate: startDateFilter || undefined,
+                      endDate: endDateFilter || undefined,
+                    },
+                    'excel'
+                  );
+                  setExportMessage({ type: 'success', text: 'Batch Excel workbook exported successfully.' });
+                } catch (err) {
+                  setExportMessage({
+                    type: 'error',
+                    text: err instanceof Error ? err.message : 'Batch Excel export failed.',
+                  });
+                } finally {
+                  setExportingId(null);
+                  setExportType(null);
+                }
+              }}
+            >
+              Export All Excel
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              leftIcon={<Download className="w-4 h-4" />}
+              isLoading={exportingId === 'batch' && exportType === 'pdf'}
+              disabled={!!exportingId || promos.length === 0}
+              onClick={async () => {
+                setExportingId('batch');
+                setExportType('pdf');
+                setExportMessage(null);
+                try {
+                  await exportBatchApprovedPromos(
+                    {
+                      search: searchQuery.trim() || undefined,
+                      departmentId: departmentFilter || undefined,
+                      promoType: promoTypeFilter || undefined,
+                      startDate: startDateFilter || undefined,
+                      endDate: endDateFilter || undefined,
+                    },
+                    'pdf'
+                  );
+                  setExportMessage({ type: 'success', text: 'Batch PDF summary exported successfully.' });
+                } catch (err) {
+                  setExportMessage({
+                    type: 'error',
+                    text: err instanceof Error ? err.message : 'Batch PDF export failed.',
+                  });
+                } finally {
+                  setExportingId(null);
+                  setExportType(null);
+                }
+              }}
+            >
+              Export All PDF
+            </Button>
+          </div>
         }
       />
 

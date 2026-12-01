@@ -7,6 +7,11 @@ const router = Router();
 
 router.use(authenticateUser);
 
+// Specific sub-routes before :id
+router.get('/lines/export/csv', approvedPromoController.exportApprovedPromoLinesCsv);
+router.get('/lines', approvedPromoController.listApprovedPromoLines);
+router.get('/export/batch', exportController.exportBatchApprovedPromos);
+
 router.get('/', approvedPromoController.listApprovedPromos);
 router.get('/:id', approvedPromoController.getApprovedPromo);
 
