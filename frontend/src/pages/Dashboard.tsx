@@ -2,7 +2,9 @@ import React, { useEffect, useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext.js';
 import { fetchDashboardSummary, fetchRecentPromos } from '../services/dashboardService.js';
-import { DashboardSummary, PromoType, RecentPromoItem } from '../types/index.js';
+import { DashboardSummary, PromoList, PromoType, RecentPromoItem } from '../types/index.js';
+import { fetchHeadReviewList } from '../services/promoService.js';
+import { PromoTypeQueue } from '../components/headReview/PromoTypeQueue.js';
 import { StatusBadge } from '../components/common/StatusBadge.js';
 import { formatDate } from '../utils/formatters.js';
 import { openActionLabel, openPathFor, promoTypeLabel } from '../utils/promoLinks.js';
@@ -97,6 +99,22 @@ const isUpcomingSoon = (p: RecentPromoItem) => {
   return p.status === 'APPROVED' && start > todayKey() && start <= addDaysKey(14);
 };
 
+type HeadTab = 'waiting' | 'approved' | 'returned';
+
+/** Head dashboard tabs: which review lists each shows, by status. */
+const HEAD_TABS: { key: HeadTab; label: string; status: string; empty: string }[] = [
+  { key: 'waiting', label: 'Waiting for you', status: 'SUBMITTED_TO_HEAD', empty: 'No lines are waiting for your review.' },
+  { key: 'approved', label: 'Approved', status: 'APPROVED', empty: 'You have not approved any lines yet.' },
+  {
+    key: 'returned',
+    label: 'Returned to Staff',
+    status: 'REJECTED_BY_HEAD',
+    empty: 'No lines are currently returned to Staff.',
+  },
+];
+
+const lineCount = (lists: PromoList[]) => lists.reduce((n, p) => n + (p.promoLines?.length || 0), 0);
+
 export const Dashboard: React.FC = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -111,9 +129,32 @@ export const Dashboard: React.FC = () => {
   const [tableSearch, setTableSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<PromoType | ''>('');
 
+  // Head only: lists waiting for sign-off, with their lines (shown grouped by promotion type)
+  // Head only: their review lists by outcome, each shown with lines grouped by promotion type
+  const [headLists, setHeadLists] = useState<Record<HeadTab, PromoList[]>>({
+    waiting: [],
+    approved: [],
+    returned: [],
+  });
+  const [headTab, setHeadTab] = useState<HeadTab>('waiting');
+  const [headQueueError, setHeadQueueError] = useState<string | null>(null);
+  // The Head sees their queue by promotion type instead of the promo-list pipeline table
+  const hidePipeline = role === 'HEAD';
+
   const loadDashboardData = async () => {
     setIsLoading(true);
     setError(null);
+    if (role === 'HEAD') {
+      // Loaded on its own so a failure here doesn't hide the rest of the dashboard
+      setHeadQueueError(null);
+      Promise.all(
+        HEAD_TABS.map((t) => fetchHeadReviewList({ status: t.status }))
+      )
+        .then(([waiting, approved, returned]) => setHeadLists({ waiting, approved, returned }))
+        .catch((err: unknown) =>
+          setHeadQueueError(err instanceof Error ? err.message : 'Unable to load your review lines.')
+        );
+    }
     try {
       const [summaryData, recentData] = await Promise.all([fetchDashboardSummary(), fetchRecentPromos(50)]);
       setSummary(summaryData);
@@ -750,9 +791,99 @@ export const Dashboard: React.FC = () => {
         })}
       </div>
 
+      {/* ==================== HEAD: REVIEW LINES BY PROMOTION TYPE (waiting / approved / returned) ==================== */}
+      {role === 'HEAD' && (
+        <section className="bg-white rounded-3xl border border-slate-200/90 shadow-xl shadow-slate-900/[0.04] overflow-hidden">
+          <div className={`h-1 w-full bg-gradient-to-r ${roleTheme.accentBar}`} />
+          <div className="px-5 pt-5 pb-3 flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="text-base sm:text-lg font-black tracking-tight text-slate-900">
+                Your review, by promotion type
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {headTab === 'waiting'
+                  ? 'Click a promotion type to approve its lines, or a line to open its promo list.'
+                  : headTab === 'approved'
+                    ? 'Lines you approved, now with Marketing.'
+                    : 'Lines you sent back to Staff, with your comments. Staff fix and resubmit them.'}
+              </p>
+            </div>
+            <button
+              onClick={() => navigate('/head-review')}
+              className="text-xs font-bold text-[#007D32] hover:underline"
+            >
+              Open Head Review →
+            </button>
+          </div>
+
+          {/* Outcome tabs */}
+          <div className="px-5 pb-3 flex flex-wrap gap-1.5" role="tablist">
+            {HEAD_TABS.map((t) => {
+              const active = headTab === t.key;
+              const count = lineCount(headLists[t.key]);
+              return (
+                <button
+                  key={t.key}
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setHeadTab(t.key)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
+                    active
+                      ? 'bg-slate-900 text-white border-slate-900'
+                      : 'bg-white text-slate-600 border-slate-200 hover:border-slate-400'
+                  }`}
+                >
+                  {t.label}{' '}
+                  <span
+                    className={`ml-1 px-1.5 rounded-md font-mono ${
+                      active
+                        ? 'bg-white/20'
+                        : t.key === 'waiting' && count > 0
+                          ? 'bg-amber-100 text-amber-800'
+                          : t.key === 'approved'
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : t.key === 'returned' && count > 0
+                              ? 'bg-rose-50 text-rose-700'
+                              : 'bg-slate-100'
+                    }`}
+                  >
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {headQueueError ? (
+            <p className="px-5 pb-5 text-xs font-semibold text-rose-600">{headQueueError}</p>
+          ) : headLists[headTab].length === 0 ? (
+            <p className="px-5 py-8 border-t border-slate-100 text-center text-xs text-slate-500">
+              {HEAD_TABS.find((t) => t.key === headTab)?.empty}
+            </p>
+          ) : (
+            <div className="border-t border-slate-100">
+              <PromoTypeQueue
+                promos={headLists[headTab]}
+                onOpenPromo={(promoId) => {
+                  const promo = headLists[headTab].find((p) => p.id === promoId);
+                  const path = promo && openPathFor(promo, role);
+                  navigate(path || `/head-review/${promoId}`);
+                }}
+                onReviewType={
+                  headTab === 'waiting'
+                    ? (type) => navigate(`/head-review/type/${encodeURIComponent(type)}`)
+                    : undefined
+                }
+              />
+            </div>
+          )}
+        </section>
+      )}
+
       {/* ==================== MAIN WORKSPACE GRID (TABLE + ROLE OPERATIONS PANEL) ==================== */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-        {/* LEFT: EXECUTIVE PROMO PIPELINE TABLE */}
+        {/* LEFT: EXECUTIVE PROMO PIPELINE TABLE (not for the Head: their lines are shown by promotion type above) */}
+        {!hidePipeline && (
         <section className="xl:col-span-8 bg-white rounded-3xl border border-slate-200/90 shadow-xl shadow-slate-900/[0.04] overflow-hidden">
           <div className={`h-1 w-full bg-gradient-to-r ${roleTheme.accentBar}`} />
 
@@ -991,9 +1122,14 @@ export const Dashboard: React.FC = () => {
             </div>
           )}
         </section>
+        )}
 
-        {/* RIGHT: ROLE-SPECIFIC PRIORITY QUEUE + QUICK NAVIGATION */}
-        <aside className="xl:col-span-4 space-y-6">
+        {/* RIGHT: ROLE-SPECIFIC PRIORITY QUEUE + QUICK NAVIGATION (full width, side by side, when the table is hidden) */}
+        <aside
+          className={
+            hidePipeline ? 'xl:col-span-12 grid grid-cols-1 lg:grid-cols-2 gap-6 items-start' : 'xl:col-span-4 space-y-6'
+          }
+        >
           {/* Priority Queue / Department Breakdown */}
           <section className="bg-white rounded-3xl border border-slate-200/90 shadow-xl shadow-slate-900/[0.04] overflow-hidden">
             <div className={`h-1 w-full bg-gradient-to-r ${roleTheme.accentBar}`} />

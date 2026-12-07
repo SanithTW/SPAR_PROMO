@@ -17,6 +17,7 @@ import {
 } from '../services/promoService.js';
 import { formatDate, formatZar } from '../utils/formatters.js';
 import { promoTypeLabel } from '../utils/promoLinks.js';
+import { PromoTypeQueue } from '../components/headReview/PromoTypeQueue.js';
 import {
   CheckCircle2,
   FileText,
@@ -66,6 +67,8 @@ export const ApprovedPromos: React.FC = () => {
   // Master Data Options
   const [departments, setDepartments] = useState<{ id: string; name: string }[]>([]);
   const [promoTypeOptions, setPromoTypeOptions] = useState<{ code: string; name: string }[]>([]);
+  // List layout: approved lines grouped by promotion type (default), or one row per promo list
+  const [listView, setListView] = useState<'type' | 'list'>('type');
 
   // Detail View State
   const [detailPromo, setDetailPromo] = useState<PromoList | null>(null);
@@ -957,6 +960,39 @@ export const ApprovedPromos: React.FC = () => {
           </div>
         ) : (
           <>
+            {/* Layout toggle: lines grouped by promotion type, or one row per promo list */}
+            <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100">
+              <span className="text-xs text-slate-500">
+                {listView === 'type'
+                  ? 'Approved lines grouped by promotion type. Click a line to open its promo list.'
+                  : 'One row per approved promo list, with Excel / PDF downloads.'}
+              </span>
+              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg text-xs font-semibold">
+                {(
+                  [
+                    ['type', 'By promotion type'],
+                    ['list', 'By promo list'],
+                  ] as const
+                ).map(([view, label]) => (
+                  <button
+                    key={view}
+                    type="button"
+                    onClick={() => setListView(view)}
+                    className={`px-3 py-1.5 rounded-md whitespace-nowrap transition-all ${
+                      listView === view
+                        ? 'bg-white text-spar-green-900 shadow-sm font-bold'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {listView === 'type' ? (
+              <PromoTypeQueue promos={promos} onOpenPromo={(promoId) => navigate(`/approved-promos/${promoId}`)} />
+            ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs divide-y divide-slate-200">
                 <thead className="bg-slate-50 text-slate-600 font-semibold uppercase tracking-wider text-[11px]">
@@ -1047,6 +1083,7 @@ export const ApprovedPromos: React.FC = () => {
                 </tbody>
               </table>
             </div>
+            )}
 
             {/* Pagination Controls */}
             {totalPages > 1 && (
