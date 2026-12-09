@@ -4,6 +4,7 @@ import { AgGridReact } from 'ag-grid-react';
 import { ColDef, CellValueChangedEvent } from 'ag-grid-community';
 import { Button } from '../components/common/Button.js';
 import { ConfirmDialog } from '../components/common/ConfirmDialog.js';
+import { OutletMultiSelect } from '../components/common/OutletMultiSelect.js';
 import { PageHeader } from '../components/layout/PageHeader.js';
 import {
   PromoList,
@@ -110,7 +111,6 @@ function parseDiscount(val: any, defaultVal = 0): number {
 }
 
 
-
 /** 'YYYY-MM' -> 'Aug 2026' */
 function monthLabel(ym?: string): string {
   if (!ym) return '—';
@@ -158,7 +158,7 @@ export const PromoEntry: React.FC = () => {
   const [entryPosCode, setEntryPosCode] = useState('');
   const [entrySupDisc, setEntrySupDisc] = useState(5);
   const [entrySparDisc, setEntrySparDisc] = useState(5);
-  const [entryOutlets, setEntryOutlets] = useState('All outlets (Default)');
+  const [entryOutlets, setEntryOutlets] = useState('All outlets');
   const [entryTabloid, setEntryTabloid] = useState('None');
   const [entryComment, setEntryComment] = useState('');
   const [isExportingExcel, setIsExportingExcel] = useState(false);
@@ -2130,15 +2130,7 @@ export const PromoEntry: React.FC = () => {
             {/* 8. Outlets */}
             <div className="col-span-12 sm:col-span-6 md:col-span-3">
               <label className="block text-xs font-semibold text-slate-500 mb-1">Outlets</label>
-              <select
-                value={entryOutlets}
-                onChange={(e) => setEntryOutlets(e.target.value)}
-                className="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:ring-1 focus:ring-emerald-600"
-              >
-                <option value="All outlets">All outlets (Default)</option>
-                <option value="Colombo Fort, Thalawathugoda">Colombo Fort, Thalawathugoda</option>
-                <option value="Negombo only">Negombo only</option>
-              </select>
+              <OutletMultiSelect value={entryOutlets} onChange={setEntryOutlets} />
             </div>
 
             {/* 9. Tabloid Feature */}

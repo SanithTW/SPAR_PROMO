@@ -185,7 +185,7 @@ function writePromoDetailsRow(row: ExcelJS.Row, R: number, promo: PromoListData,
   const typeLabel = type === NO_LINE_PROMO_TYPE ? '' : type.toUpperCase();
   const tabloid = line.tabloid || (line.featurePosition && line.featurePosition !== 'None' ? line.featurePosition : '');
   const outlet =
-    line.outlets || /Outlets:\s*([^,]+)/.exec(line.notes || '')?.[1]?.replace(/\s*\(Default\)\s*$/, '').trim() || '';
+    line.outlets || /Outlets:\s*(.+?)(?:,\s*Feature:|$)/.exec(line.notes || '')?.[1]?.replace(/\s*\(Default\)\s*$/, '').trim() || '';
 
   // A–N: what is promoted, where and when
   set('A', line.food || promo.department?.name || '');

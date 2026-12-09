@@ -258,6 +258,14 @@ export const PromoTypeQueue: React.FC<PromoTypeQueueProps> = ({ promos, typeFilt
                                 }`}
                               >
                                 {line.headDecision === 'APPROVED' ? 'Line approved' : 'Line returned'}
+                                {line.headDecision === 'REJECTED' && line.headComment && (
+                                  <span
+                                    className="block normal-case font-medium text-[10px] text-slate-500 truncate"
+                                    title={line.headComment}
+                                  >
+                                    “{line.headComment}”
+                                  </span>
+                                )}
                               </span>
                             ) : (
                               <StatusBadge status={promo.status} />
