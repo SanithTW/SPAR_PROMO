@@ -516,10 +516,8 @@ async function runPhase10Tests() {
     // -------------------------------------------------------------------------
     try {
       const sensitivePatterns = [
-        process.env.PRODUCT_MASTER_API_USERNAME,
-        process.env.SALES_API_USERNAME,
-        process.env.PRODUCT_MASTER_API_PASSWORD,
-        process.env.SALES_API_PASSWORD,
+        process.env.FABRIC_CLIENT_SECRET,
+        process.env.FABRIC_CLIENT_ID,
       ].filter((p): p is string => Boolean(p && p.trim().length > 0));
       const testEndpoints = [
         `${BASE_URL}/health`,

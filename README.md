@@ -128,17 +128,12 @@ JWT_SECRET=your_secure_random_jwt_secret_here
 JWT_EXPIRES_IN=24h
 BCRYPT_SALT_ROUNDS=10
 
-# External Product Master API (Port 8001)
-PRODUCT_MASTER_API_URL=http://localhost:8001
-PRODUCT_MASTER_API_USERNAME=your_pm_username
-PRODUCT_MASTER_API_PASSWORD=your_pm_password
-PRODUCT_MASTER_API_TIMEOUT=10000
-
-# External Sales API (Port 8000)
-SALES_API_URL=http://localhost:8000
-SALES_API_USERNAME=your_sales_username
-SALES_API_PASSWORD=your_sales_password
-SALES_API_TIMEOUT=10000
+# Microsoft Fabric warehouse (product master + sales)
+FABRIC_SQL_SERVER=your_warehouse.datawarehouse.fabric.microsoft.com
+FABRIC_SQL_DATABASE=Sales_Report_WH
+FABRIC_TENANT_ID=your_tenant_id
+FABRIC_CLIENT_ID=your_service_principal_client_id
+FABRIC_CLIENT_SECRET=your_service_principal_secret
 ```
 
 > **Security Note**: Never commit actual API passwords or secrets to Git. Placeholders must be kept in `.env.example`.

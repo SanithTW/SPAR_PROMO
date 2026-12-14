@@ -38,8 +38,7 @@ async function start() {
       console.log('⚠️  USE_MOCK_EXTERNAL_APIS=true - serving MOCK product & sales data');
       startMockServices();
     } else {
-      console.log(`📦 Product Master API: ${config.productMaster.url}`);
-      console.log(`💳 Sales API:          ${config.sales.url}`);
+      console.log('📦 Product master & sales: Microsoft Fabric warehouse');
     }
   });
 }

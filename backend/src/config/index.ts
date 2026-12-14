@@ -4,12 +4,6 @@ dotenv.config();
 const requiredEnvVars = [
   'DATABASE_URL',
   'JWT_SECRET',
-  'PRODUCT_MASTER_API_URL',
-  'PRODUCT_MASTER_API_USERNAME',
-  'PRODUCT_MASTER_API_PASSWORD',
-  'SALES_API_URL',
-  'SALES_API_USERNAME',
-  'SALES_API_PASSWORD',
 ] as const;
 
 export function validateEnv(): void {
@@ -34,17 +28,4 @@ export const config = {
   bcryptSaltRounds: parseInt(process.env.BCRYPT_SALT_ROUNDS || '10', 10),
   devSeedPassword: process.env.DEV_SEED_PASSWORD || 'Password123!',
 
-  // External APIs
-  productMaster: {
-    url: process.env.PRODUCT_MASTER_API_URL || 'http://localhost:8001',
-    username: process.env.PRODUCT_MASTER_API_USERNAME || '',
-    password: process.env.PRODUCT_MASTER_API_PASSWORD || '',
-    timeout: parseInt(process.env.PRODUCT_MASTER_API_TIMEOUT || '10000', 10),
-  },
-  sales: {
-    url: process.env.SALES_API_URL || 'http://localhost:8000',
-    username: process.env.SALES_API_USERNAME || '',
-    password: process.env.SALES_API_PASSWORD || '',
-    timeout: parseInt(process.env.SALES_API_TIMEOUT || '10000', 10),
-  },
 };
