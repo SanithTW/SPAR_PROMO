@@ -3,6 +3,8 @@
  * Dashboard API & Role Scoping (Tests 1 through 10)
  */
 
+import { loginUser, createDraft, createSubmitted, createRejected, createApproved } from './fixtures.js';
+
 const BASE_URL = 'http://localhost:5001/api';
 
 interface TestResult {
@@ -26,17 +28,6 @@ async function api(path: string, options: RequestInit = {}) {
   return { status: res.status, ok: res.ok, data };
 }
 
-async function loginUser(email: string, password = 'Password123!') {
-  const res = await api('/auth/login', {
-    method: 'POST',
-    body: JSON.stringify({ email, password }),
-  });
-  if (res.status === 200 && res.data?.data?.token) {
-    return res.data.data.token as string;
-  }
-  throw new Error(`Login failed for ${email}: ${res.status}`);
-}
-
 async function runDashboardTests() {
   console.log('================================================================');
   console.log('🌲 SPAR PROMO APPROVAL SYSTEM - PHASE 3 DASHBOARD TEST SUITE');
@@ -56,6 +47,21 @@ async function runDashboardTests() {
     marketingToken = await loginUser('marketing@spar.internal');
   } catch (err: any) {
     console.error('Initial login setup failed:', err.message);
+    process.exit(1);
+  }
+
+  // Seed data has no promos: create the ones these tests count (2 drafts, a submitted promo per
+  // department, 1 rejected, 3 approved).
+  try {
+    const staffFoodToken = await loginUser('staff.food@spar.internal');
+    await createDraft(staffFreshToken, { title: 'Phase 3 draft A' });
+    await createDraft(staffFreshToken, { title: 'Phase 3 draft B' });
+    await createSubmitted(staffFreshToken, { title: 'Phase 3 submitted Fresh' });
+    await createSubmitted(staffFoodToken, { title: 'Phase 3 submitted Food' });
+    await createRejected(staffFreshToken, headFreshToken, { title: 'Phase 3 rejected Fresh' });
+    for (const n of [1, 2, 3]) await createApproved(staffFreshToken, headFreshToken, { title: `Phase 3 approved ${n}` });
+  } catch (err: any) {
+    console.error('Fixture setup failed:', err.message);
     process.exit(1);
   }
 
@@ -215,7 +221,7 @@ async function runDashboardTests() {
         testId: 'TEST 6',
         name: 'REJECTED_BY_HEAD appears in rejected count',
         passed: true,
-        details: `Staff rejected count is ${res.data.data.rejected} (matches PR-2026-W43-FRESH-03).`,
+        details: `Staff rejected count is ${res.data.data.rejected} (fixture rejected by Head Fresh).`,
       });
     } else {
       results.push({

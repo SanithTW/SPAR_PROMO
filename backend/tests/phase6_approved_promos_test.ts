@@ -24,6 +24,8 @@
  * ==============================================================================
  */
 
+import { createApproved } from './fixtures.js';
+
 const BASE_URL = 'http://localhost:5001/api';
 
 interface TestResult {
@@ -61,6 +63,11 @@ async function runTests() {
     const headFoodToken = await loginUser('head.food@spar.internal');
     const marketingToken = await loginUser('marketing@spar.internal');
     const adminToken = await loginUser('admin@spar.internal');
+
+    // Seed data has no promos: approve one per department (the Fresh one is a "Harvest" monthly
+    // catalogue so the search and filter tests have something to find).
+    await createApproved(staffFreshToken, headFreshToken, { title: 'Phase 6 Harvest Festival', promoType: 'MONTHLY_CATALOGUE' });
+    await createApproved(staffFoodToken, headFoodToken, { title: 'Phase 6 Food Pantry Promo' });
 
     console.log('🔑 Authentication tokens acquired for all testing roles.\n');
 

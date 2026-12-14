@@ -25,6 +25,8 @@
  * ==============================================================================
  */
 
+import { createSubmitted, createRejected, createApproved } from './fixtures.js';
+
 const BASE_URL = 'http://localhost:5001/api';
 
 interface TestResult {
@@ -60,6 +62,11 @@ async function runTests() {
     const staffFoodToken = await loginUser('staff.food@spar.internal');   // Food Dept
     const headFreshToken = await loginUser('head.fresh@spar.internal');   // Head of Fresh
     const marketingToken = await loginUser('marketing@spar.internal');
+
+    // Seed data has no promos: build one in each state the edit-lock tests need.
+    const submittedPromoId = await createSubmitted(staffFreshToken, { title: 'Phase 4 submitted fixture' });
+    const rejectedPromoId = await createRejected(staffFreshToken, headFreshToken, { title: 'Phase 4 rejected fixture' });
+    const approvedPromoId = await createApproved(staffFreshToken, headFreshToken, { title: 'Phase 4 approved fixture' });
 
     // ----------------------------------------------------
     // TEST 1 & 2: Staff can create a promo list & defaults to DRAFT
@@ -314,8 +321,8 @@ async function runTests() {
     // TEST 8: Staff cannot edit SUBMITTED_TO_HEAD
     // ----------------------------------------------------
     try {
-      // promo-fresh-001 is already SUBMITTED_TO_HEAD
-      const res = await fetch(`${BASE_URL}/promo-lists/promo-fresh-001`, {
+      // fixture promo is SUBMITTED_TO_HEAD
+      const res = await fetch(`${BASE_URL}/promo-lists/${submittedPromoId}`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -352,8 +359,8 @@ async function runTests() {
     // TEST 9: Staff can edit REJECTED_BY_HEAD
     // ----------------------------------------------------
     try {
-      // promo-fresh-003 is REJECTED_BY_HEAD with feedback from Evelyn Vance
-      const res = await fetch(`${BASE_URL}/promo-lists/promo-fresh-003`, {
+      // fixture promo is REJECTED_BY_HEAD with Head feedback
+      const res = await fetch(`${BASE_URL}/promo-lists/${rejectedPromoId}`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -383,7 +390,7 @@ async function runTests() {
         results.push({
           name: '[TEST 9] Staff can edit REJECTED_BY_HEAD',
           passed: true,
-          details: `Successfully corrected promo lines on rejected promo PR-2026-W43-FRESH-03 per Head feedback.`,
+          details: `Successfully corrected promo lines on rejected the rejected fixture promo per Head feedback.`,
         });
       } else {
         results.push({
@@ -672,8 +679,8 @@ async function runTests() {
     // TEST 17: APPROVED lists cannot be edited
     // ----------------------------------------------------
     try {
-      // promo-fresh-004 is APPROVED
-      const res = await fetch(`${BASE_URL}/promo-lists/promo-fresh-004`, {
+      // fixture promo is APPROVED
+      const res = await fetch(`${BASE_URL}/promo-lists/${approvedPromoId}`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
