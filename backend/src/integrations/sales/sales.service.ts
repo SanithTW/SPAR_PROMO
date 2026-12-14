@@ -40,7 +40,9 @@ export class SalesService {
       totalTransactions += m.transactions;
     }
 
-    const anchor = data.monthly[data.monthly.length - 1].month; // latest month with sales
+    // Anchor on the last COMPLETE calendar month, so a part-finished current month never skews the figures.
+    const now = new Date();
+    const anchor = shiftMonth(`${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`, -1);
     const qtyIn = (ym: string) => monthlyQty[ym] || 0;
     const lastYearMonth = shiftMonth(anchor, -12);
     const avgMonths = [shiftMonth(anchor, -2), shiftMonth(anchor, -1), anchor];
