@@ -1,8 +1,6 @@
-import { salesClient } from './sales.client.js';
-import { ProductSalesSummary, SalesFilterParams, SalesLineResponse } from './sales.types.js';
+import { ProductSalesSummary, SalesFilterParams } from './sales.types.js';
+import { getProductSalesData, querySalesLines } from '../fabric/fabricSales.service.js';
 
-const PAGE_SIZE = 500;
-const MAX_LINES = 20000; // safety cap per product lookup
 const CACHE_TTL_MS = 5 * 60 * 1000; // 5-minute TTL cache
 
 function shiftMonth(ym: string, delta: number): string {
@@ -11,102 +9,58 @@ function shiftMonth(ym: string, delta: number): string {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
 }
 
+/** Product sales performance, read live from the Fabric sales warehouse. */
 export class SalesService {
   private summaryCache = new Map<string, { data: ProductSalesSummary | null; expiresAt: number }>();
 
   public async getProductSalesSummary(productCode: string): Promise<ProductSalesSummary | null> {
     const cleanCode = productCode.trim().padStart(8, '0');
     const cached = this.summaryCache.get(cleanCode);
-    if (cached && cached.expiresAt > Date.now()) {
-      return cached.data;
-    }
+    if (cached && cached.expiresAt > Date.now()) return cached.data;
 
-    const lines: SalesLineResponse[] = [];
-    let total = 0;
+    let data;
     try {
-      let offset = 0;
-      for (;;) {
-        const page = await salesClient.getSalesLines({ product_code: cleanCode, limit: PAGE_SIZE, offset });
-        total = page.total ?? total;
-        lines.push(...(page.items || []));
-        offset += page.items?.length || 0;
-        if (!page.items?.length || offset >= total || offset >= MAX_LINES) break;
-      }
+      data = await getProductSalesData(cleanCode);
     } catch {
       return null;
     }
-
-    if (lines.length === 0) {
+    if (!data) {
       this.summaryCache.set(cleanCode, { data: null, expiresAt: Date.now() + 60_000 });
       return null;
     }
 
+    const monthlyQty: Record<string, number> = {};
     let totalQuantity = 0;
     let totalValue = 0;
-    const monthlyQty: Record<string, number> = {};
-    let firstSaleDate = '';
-    let lastSaleDate = '';
-
-    for (const line of lines) {
-      const q = parseFloat(line.qty) || 0;
-      const amt = parseFloat(line.amount) || 0;
-      totalQuantity += q;
-      totalValue += amt;
-
-      const date = line.invoice_date ? line.invoice_date.substring(0, 10) : '';
-      if (date) {
-        const ym = date.substring(0, 7);
-        monthlyQty[ym] = (monthlyQty[ym] || 0) + q;
-        if (!firstSaleDate || date < firstSaleDate) firstSaleDate = date;
-        if (!lastSaleDate || date > lastSaleDate) lastSaleDate = date;
-      }
+    let totalTransactions = 0;
+    for (const m of data.monthly) {
+      monthlyQty[m.month] = m.qty;
+      totalQuantity += m.qty;
+      totalValue += m.amount;
+      totalTransactions += m.transactions;
     }
 
-    const anchor = lastSaleDate ? lastSaleDate.substring(0, 7) : '';
+    const anchor = data.monthly[data.monthly.length - 1].month; // latest month with sales
     const qtyIn = (ym: string) => monthlyQty[ym] || 0;
-    const lastYearMonth = anchor ? shiftMonth(anchor, -12) : '';
-    const avgMonths = anchor ? [shiftMonth(anchor, -2), shiftMonth(anchor, -1), anchor] : [];
-
-    const previousMonthQty = anchor ? Math.round(qtyIn(anchor)) : 0;
-    const lastYearQty = anchor ? Math.round(qtyIn(lastYearMonth)) : 0;
-    const avg3MonthsQty = avgMonths.length
-      ? Math.round(avgMonths.reduce((s, m) => s + qtyIn(m), 0) / avgMonths.length)
-      : 0;
-
-    const averagePrice = totalQuantity > 0 ? parseFloat((totalValue / totalQuantity).toFixed(2)) : 0;
-
-    const recentSalesLines = [...lines]
-      .sort((a, b) => (b.invoice_date || '').localeCompare(a.invoice_date || ''))
-      .slice(0, 10)
-      .map((l) => ({
-        invoiceNumber: l.invoice_number,
-        invoiceDate: l.invoice_date,
-        locationDesc: l.location_desc,
-        qty: parseFloat(l.qty) || 0,
-        sellingPrice: parseFloat(l.selling_price) || 0,
-        amount: parseFloat(l.amount) || 0,
-      }));
+    const lastYearMonth = shiftMonth(anchor, -12);
+    const avgMonths = [shiftMonth(anchor, -2), shiftMonth(anchor, -1), anchor];
+    const firstSaleDate = data.monthly[0].month + '-01';
+    const lastSaleDate = data.recent[0]?.invoiceDate.substring(0, 10) || anchor + '-01';
 
     const summary: ProductSalesSummary = {
       productCode: cleanCode,
-      productDesc: lines[0].product_desc || `Product ${cleanCode}`,
-      totalTransactions: total || lines.length,
+      productDesc: data.productDesc || `Product ${cleanCode}`,
+      totalTransactions,
       totalQuantitySold: parseFloat(totalQuantity.toFixed(2)),
       totalSalesValue: parseFloat(totalValue.toFixed(2)),
-      averageSellingPrice: averagePrice,
-      previousMonthQty,
-      lastYearQty,
-      avg3MonthsQty,
+      averageSellingPrice: totalQuantity > 0 ? parseFloat((totalValue / totalQuantity).toFixed(2)) : 0,
+      previousMonthQty: Math.round(qtyIn(anchor)),
+      lastYearQty: Math.round(qtyIn(lastYearMonth)),
+      avg3MonthsQty: Math.round(avgMonths.reduce((s, m) => s + qtyIn(m), 0) / avgMonths.length),
       salesNet: parseFloat(totalValue.toFixed(2)),
-      periods: {
-        previousMonth: anchor,
-        lastYear: lastYearMonth,
-        avg3Months: avgMonths,
-        firstSaleDate,
-        lastSaleDate,
-      },
+      periods: { previousMonth: anchor, lastYear: lastYearMonth, avg3Months: avgMonths, firstSaleDate, lastSaleDate },
       monthlyQty,
-      recentSalesLines,
+      recentSalesLines: data.recent.map((l) => ({ ...l, locationDesc: l.locationDesc ?? '' })),
     };
 
     this.summaryCache.set(cleanCode, { data: summary, expiresAt: Date.now() + CACHE_TTL_MS });
@@ -115,18 +69,20 @@ export class SalesService {
 
   public async getBatchProductSalesSummaries(codes: string[]): Promise<Record<string, ProductSalesSummary | null>> {
     const unique = Array.from(new Set(codes.map((c) => c.trim()).filter(Boolean))).slice(0, 100);
-    const entries = await Promise.all(
-      unique.map(async (code) => [code, await this.getProductSalesSummary(code)] as const)
-    );
+    const entries = await Promise.all(unique.map(async (code) => [code, await this.getProductSalesSummary(code)] as const));
     return Object.fromEntries(entries);
   }
 
-
-  /**
-   * Query raw sales lines with filters
-   */
+  /** Raw sales lines with filters (from Fabric). */
   public async querySales(params: SalesFilterParams) {
-    return salesClient.getSalesLines(params);
+    return querySalesLines({
+      productCode: params.product_code,
+      locationCode: params.location_code,
+      dateFrom: params.date_from,
+      dateTo: params.date_to,
+      limit: params.limit,
+      offset: params.offset,
+    });
   }
 }
 

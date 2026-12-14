@@ -6,6 +6,7 @@ const router = Router();
 
 router.use(authenticateUser);
 
+router.get('/by-product-outlet', salesController.getSalesByProductOutlet);
 router.post('/products/batch', salesController.getBatchProductSales);
 router.get('/product/:code', salesController.getProductSales);
 router.get('/lines', salesController.listSales);

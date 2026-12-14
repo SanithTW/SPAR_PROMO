@@ -9,6 +9,8 @@ const router = Router();
 router.use(authenticateUser);
 
 router.get('/summary', requireRole([RoleType.MASTER_DATA, RoleType.ADMIN]), productController.getMasterDataSummary);
+router.get('/master', productController.listMasterProducts);
+router.get('/master/departments', productController.listMasterDepartments);
 router.get('/search', productController.searchProducts);
 router.get('/', productController.listProducts);
 router.get('/:id', productController.getProduct);

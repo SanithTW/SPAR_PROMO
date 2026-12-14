@@ -3,6 +3,7 @@ import { AuthenticatedRequest, RoleType } from '../types/index.js';
 import * as productService from '../services/productService.js';
 import { dbStore } from '../data/dbStore.js';
 import { sendSuccess, sendError } from '../utils/response.js';
+import { listFabricProducts, listFabricDepartments } from '../integrations/fabric/fabricProducts.service.js';
 
 export async function searchProducts(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   try {
@@ -217,5 +218,38 @@ export async function syncProducts(req: AuthenticatedRequest, res: Response) {
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Product Master API is currently unreachable.';
     return sendError(res, `Sync failed: ${message}`, 502);
+  }
+}
+
+const csv = (v: unknown) => (v ? String(v).split(',').map((x) => x.trim()).filter(Boolean) : undefined);
+const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
+
+/** Product master read live from the Fabric warehouse (dbo.ProductHierarchy). */
+export async function listMasterProducts(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  try {
+    const q = req.query;
+    const result = await listFabricProducts({
+      search: str(q.search) ?? str(q.q),
+      productCodes: csv(q.product_code),
+      department: str(q.department),
+      subDepartment: str(q.sub_department),
+      productClass: str(q.product_class),
+      segment: str(q.segment),
+      supplier: str(q.supplier),
+      buyer: str(q.buyer),
+      limit: q.limit ? parseInt(String(q.limit), 10) : undefined,
+      offset: q.offset ? parseInt(String(q.offset), 10) : undefined,
+    });
+    return sendSuccess(res, result, 'Product master retrieved from Fabric.');
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function listMasterDepartments(_req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  try {
+    return sendSuccess(res, await listFabricDepartments(), 'Product master departments retrieved from Fabric.');
+  } catch (err) {
+    next(err);
   }
 }

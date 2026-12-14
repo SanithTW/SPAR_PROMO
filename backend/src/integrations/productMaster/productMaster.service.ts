@@ -1,8 +1,9 @@
-import { productMasterClient } from './productMaster.client.js';
-import { PMProductSummary, PMProductDetail } from './productMaster.types.js';
 import { ProductData } from '../../types/index.js';
 import { dbStore } from '../../data/dbStore.js';
+import { listFabricProducts, FabricProduct } from '../fabric/fabricProducts.service.js';
+import { getRecentSellingPrices } from '../fabric/fabricSales.service.js';
 
+/** Product master, read live from the Fabric warehouse (dbo.ProductHierarchy). */
 export class ProductMasterService {
   /**
    * Helper to map PM Department to local SPAR Department ID
@@ -22,158 +23,72 @@ export class ProductMasterService {
   }
 
   /**
-   * Maps PM product to SPAR system ProductData
+   * Maps a Fabric ProductHierarchy row to SPAR system ProductData.
+   * ProductHierarchy has no price, barcode or UOM: retail price comes from recent sales.
    */
-  public mapToProductData(pm: PMProductSummary | PMProductDetail, departmentId?: string): ProductData {
-    const retailPrice = pm.selling_price ? parseFloat(pm.selling_price) : 0;
-    const detail = pm as PMProductDetail;
-    const baseCost = detail.list_cost ? parseFloat(detail.list_cost) : parseFloat((retailPrice * 0.75).toFixed(2));
-    const vatRate = detail.vat_active === false ? 0.0 : 15.0;
-
+  public mapToProductData(p: FabricProduct, retailPrice = 0, departmentId?: string): ProductData {
     return {
-      id: `pm-${pm.pro_code}`,
-      sku: pm.pro_code,
-      barcode: pm.barcode || null,
-      name: pm.product_description || `Product ${pm.pro_code}`,
-      category: pm.sub_department || pm.product_class || pm.department || 'General',
-      departmentId: this.resolveDepartmentId(pm.department, departmentId),
-      baseCost: isNaN(baseCost) ? 0 : baseCost,
-      retailPrice: isNaN(retailPrice) ? 0 : retailPrice,
-      vatRate,
-      uom: pm.uom_desc || 'EA',
-      isActive: pm.supplier_order_active !== false,
-      dcCode: pm.dc_code ?? null,
-      departmentName: pm.department ?? null,
-      subDepartment: pm.sub_department ?? null,
-      productClass: pm.product_class ?? null,
-      segment: detail.segment ?? null,
-      brand: pm.brand ?? null,
-      supplierName: detail.suppliers?.[0]?.supplier_name ?? null,
-      supplierCode: detail.suppliers?.[0]?.supplier_code ?? null,
-      caseSize: pm.case_size ?? null,
+      id: `pm-${p.productCode}`,
+      sku: p.productCode,
+      barcode: null,
+      name: p.productDesc || `Product ${p.productCode}`,
+      category: p.subDepartment || p.productClass || p.department || 'General',
+      departmentId: this.resolveDepartmentId(p.department, departmentId),
+      baseCost: p.productCost ?? 0,
+      retailPrice,
+      vatRate: 15.0,
+      uom: 'EA',
+      isActive: true,
+      dcCode: null,
+      departmentName: p.department,
+      subDepartment: p.subDepartment,
+      productClass: p.productClass,
+      segment: p.segment,
+      brand: null,
+      supplierName: p.supplierName,
+      supplierCode: p.supplierCode,
+      caseSize: null,
       createdAt: new Date(),
       updatedAt: new Date(),
     };
   }
 
-  /**
-   * Search Product Master and sync found products to local store.
-   * Supports searching by exact DC code, exact product code (padded/unpadded numeric) and text description.
-   */
-  public async searchProducts(query: string, departmentId?: string, limit = 20): Promise<ProductData[]> {
-    const clean = query.trim();
-    const products: ProductData[] = [];
-    const seenCodes = new Set<string>();
-
-    // 1. Exact DC code match if query is numeric. Keep only rows whose dc_code really matches:
-    //    a Product Master build without the dc_code filter ignores the parameter and returns any products.
-    if (/^\d{2,10}$/.test(clean)) {
-      try {
-        const dcRes = await productMasterClient.searchProducts({ dc_code: clean, limit });
-        for (const item of dcRes.items) {
-          if (item.dc_code === clean && !seenCodes.has(item.pro_code)) {
-            const product = this.mapToProductData(item, departmentId);
-            products.push(product);
-            seenCodes.add(item.pro_code);
-            await dbStore.upsertProduct(product);
-          }
-        }
-      } catch {
-        // DC code search unavailable, continue with product code and text search
-      }
-    }
-
-    // 2. Direct code lookup if query is numeric (up to 8 digits)
-    if (/^\d{1,8}$/.test(clean)) {
-      try {
-        const direct = await this.getProductByCode(clean, departmentId);
-        if (direct && !seenCodes.has(direct.sku)) {
-          products.push(direct);
-          seenCodes.add(direct.sku);
-        }
-      } catch {
-        // Direct code lookup not found, continue to text search
-      }
-    }
-
-    // 3. Query Product Master catalog (if empty or length >= 2)
-    if (clean.length === 0 || clean.length >= 2) {
-      try {
-        const pmRes = await productMasterClient.searchProducts({
-          q: clean.length >= 2 ? clean : undefined,
-          limit,
-        });
-
-        for (const item of pmRes.items) {
-          if (!seenCodes.has(item.pro_code)) {
-            const product = this.mapToProductData(item, departmentId);
-            products.push(product);
-            seenCodes.add(item.pro_code);
-            await dbStore.upsertProduct(product);
-          }
-        }
-      } catch (err) {
-        // Fallback to local store if Product Master returns an error
-        const local = await dbStore.findProducts({ departmentId, search: clean, limit });
-        for (const lp of local) {
-          if (!seenCodes.has(lp.sku)) {
-            products.push(lp);
-            seenCodes.add(lp.sku);
-          }
-        }
-      }
-    } else {
-      // 1-character query: lookup in local store to prevent 400 from external PM API
-      const local = await dbStore.findProducts({ departmentId, search: clean, limit });
-      for (const lp of local) {
-        if (!seenCodes.has(lp.sku)) {
-          products.push(lp);
-          seenCodes.add(lp.sku);
-        }
-      }
-    }
-
+  /** Map rows, attach recent selling prices, and upsert into the local store. */
+  public async mapAndStore(rows: FabricProduct[], departmentId?: string): Promise<ProductData[]> {
+    const prices = await getRecentSellingPrices(rows.map((r) => r.productCode)).catch(() => ({}) as Record<string, number>);
+    const products = rows.map((r) => this.mapToProductData(r, prices[r.productCode] ?? 0, departmentId));
+    for (const product of products) await dbStore.upsertProduct(product);
     return products;
   }
 
-  /**
-   * Lookup product details by product code from Product Master.
-   */
-  public async getProductByCode(proCode: string, departmentId?: string): Promise<ProductData | null> {
-    try {
-      const detail = await productMasterClient.getProductByCode(proCode);
-      if (detail) {
-        const product = this.mapToProductData(detail, departmentId);
-        await dbStore.upsertProduct(product);
-        return product;
-      }
-    } catch {
-      // Fallback to local store if Product Master client throws
+  /** Search the Fabric product master by product code or description. */
+  public async searchProducts(query: string, departmentId?: string, limit = 20): Promise<ProductData[]> {
+    const clean = query.trim();
+    const found = new Map<string, FabricProduct>();
+
+    // Exact product code first (numeric, up to 8 digits), then text search on code/description.
+    if (/^\d{1,8}$/.test(clean)) {
+      const direct = await listFabricProducts({ productCodes: [clean], limit: 1 });
+      for (const item of direct.items) found.set(item.productCode, item);
     }
+    const res = await listFabricProducts({ search: clean || undefined, limit });
+    for (const item of res.items) if (!found.has(item.productCode)) found.set(item.productCode, item);
 
-    // Local fallback check
-    const local = await dbStore.findProductById(proCode);
-    if (local) return local;
-
-    const padded = proCode.padStart(8, '0');
-    const localPadded = await dbStore.findProductById(padded);
-    return localPadded || null;
+    return this.mapAndStore(Array.from(found.values()).slice(0, limit), departmentId);
   }
 
-  /**
-   * Validate that a product code or ID is a genuine Product Master item.
-   */
+  /** Look up one product by code in the Fabric product master. */
+  public async getProductByCode(proCode: string, departmentId?: string): Promise<ProductData | null> {
+    const res = await listFabricProducts({ productCodes: [proCode], limit: 1 });
+    if (!res.items.length) return null;
+    return (await this.mapAndStore(res.items, departmentId))[0];
+  }
+
+  /** Validate that a product code or ID is a genuine product in the Fabric product master. */
   public async validateProduct(codeOrId: string): Promise<boolean> {
     const code = codeOrId.startsWith('pm-') ? codeOrId.replace('pm-', '') : codeOrId;
-    try {
-      const detail = await productMasterClient.getProductByCode(code);
-      if (detail !== null) return true;
-    } catch {
-      // Continue to local fallback
-    }
-
-    const local = await dbStore.findProductById(code);
-    return local !== null;
+    const res = await listFabricProducts({ productCodes: [code], limit: 1 });
+    return res.items.length > 0;
   }
 }
 

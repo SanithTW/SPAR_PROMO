@@ -2,6 +2,7 @@ import { Response, NextFunction } from 'express';
 import { AuthenticatedRequest } from '../types/index.js';
 import { salesService } from '../integrations/sales/sales.service.js';
 import { sendSuccess, sendError } from '../utils/response.js';
+import { getSalesByProductAndOutlet, FabricSalesInputError } from '../integrations/fabric/fabricSales.service.js';
 
 export async function getProductSales(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   try {
@@ -36,6 +37,7 @@ export async function listSales(req: AuthenticatedRequest, res: Response, next: 
 
     return sendSuccess(res, result, 'Sales lines retrieved successfully.');
   } catch (err) {
+    if (err instanceof FabricSalesInputError) return sendError(res, err.message, 400);
     next(err);
   }
 }
@@ -49,6 +51,27 @@ export async function getBatchProductSales(req: AuthenticatedRequest, res: Respo
     const map = await salesService.getBatchProductSalesSummaries(codes.map(String));
     return sendSuccess(res, map, 'Batch product sales retrieved successfully.');
   } catch (err) {
+    next(err);
+  }
+}
+
+const csv = (v: unknown) => (v ? String(v).split(',').map((x) => x.trim()).filter(Boolean) : undefined);
+
+export async function getSalesByProductOutlet(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  try {
+    const q = req.query;
+    const result = await getSalesByProductAndOutlet({
+      dateFrom: q.date_from as string | undefined,
+      dateTo: q.date_to as string | undefined,
+      productCodes: csv(q.product_code),
+      locationCodes: csv(q.location_code),
+      excludeVouchers: q.exclude_vouchers === 'true',
+      limit: q.limit ? parseInt(String(q.limit), 10) : undefined,
+      offset: q.offset ? parseInt(String(q.offset), 10) : undefined,
+    });
+    return sendSuccess(res, result, 'Sales by product and outlet retrieved successfully.');
+  } catch (err) {
+    if (err instanceof FabricSalesInputError) return sendError(res, err.message, 400);
     next(err);
   }
 }
