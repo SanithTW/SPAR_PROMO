@@ -1,6 +1,5 @@
 import app from './app.js';
 import { config } from './config/index.js';
-import { startMockServices } from './mockServices.js';
 import { dbStore } from './data/dbStore.js';
 import { persistenceEnabled, restoreSnapshot, SNAPSHOT_PATH, startAutoSave } from './data/storePersistence.js';
 
@@ -32,14 +31,7 @@ async function start() {
     console.log(`🔒 Environment:       ${config.nodeEnv}`);
     console.log(`=======================================================`);
 
-    // Mock Product Master (8001) & Sales (8000) APIs are opt-in only. When they ran by
-    // default they shadowed the real APIs on the same ports and staff saw invented data.
-    if (process.env.USE_MOCK_EXTERNAL_APIS === 'true') {
-      console.log('⚠️  USE_MOCK_EXTERNAL_APIS=true - serving MOCK product & sales data');
-      startMockServices();
-    } else {
-      console.log('📦 Product master & sales: Microsoft Fabric warehouse');
-    }
+    console.log('📦 Product master & sales: Microsoft Fabric warehouse');
   });
 }
 
