@@ -1,5 +1,5 @@
 import { ProductSalesSummary, SalesFilterParams } from './sales.types.js';
-import { getProductSalesData, querySalesLines } from '../fabric/fabricSales.service.js';
+import { getProductSalesData, querySalesLines, SalesSource } from '../fabric/fabricSales.service.js';
 
 const CACHE_TTL_MS = 5 * 60 * 1000; // 5-minute TTL cache
 
@@ -13,19 +13,24 @@ function shiftMonth(ym: string, delta: number): string {
 export class SalesService {
   private summaryCache = new Map<string, { data: ProductSalesSummary | null; expiresAt: number }>();
 
-  public async getProductSalesSummary(productCode: string): Promise<ProductSalesSummary | null> {
+  /** source: 'warehouse' = WH Sales (shops, Corporate), 'ir' = IR Central Sale (sales to independent retailers). */
+  public async getProductSalesSummary(
+    productCode: string,
+    source: SalesSource = 'warehouse'
+  ): Promise<ProductSalesSummary | null> {
     const cleanCode = productCode.trim().padStart(8, '0');
-    const cached = this.summaryCache.get(cleanCode);
+    const cacheKey = `${source}:${cleanCode}`;
+    const cached = this.summaryCache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now()) return cached.data;
 
     let data;
     try {
-      data = await getProductSalesData(cleanCode);
+      data = await getProductSalesData(cleanCode, source);
     } catch {
       return null;
     }
     if (!data) {
-      this.summaryCache.set(cleanCode, { data: null, expiresAt: Date.now() + 60_000 });
+      this.summaryCache.set(cacheKey, { data: null, expiresAt: Date.now() + 60_000 });
       return null;
     }
 
@@ -65,13 +70,16 @@ export class SalesService {
       recentSalesLines: data.recent.map((l) => ({ ...l, locationDesc: l.locationDesc ?? '' })),
     };
 
-    this.summaryCache.set(cleanCode, { data: summary, expiresAt: Date.now() + CACHE_TTL_MS });
+    this.summaryCache.set(cacheKey, { data: summary, expiresAt: Date.now() + CACHE_TTL_MS });
     return summary;
   }
 
-  public async getBatchProductSalesSummaries(codes: string[]): Promise<Record<string, ProductSalesSummary | null>> {
+  public async getBatchProductSalesSummaries(
+    codes: string[],
+    source: SalesSource = 'warehouse'
+  ): Promise<Record<string, ProductSalesSummary | null>> {
     const unique = Array.from(new Set(codes.map((c) => c.trim()).filter(Boolean))).slice(0, 100);
-    const entries = await Promise.all(unique.map(async (code) => [code, await this.getProductSalesSummary(code)] as const));
+    const entries = await Promise.all(unique.map(async (code) => [code, await this.getProductSalesSummary(code, source)] as const));
     return Object.fromEntries(entries);
   }
 

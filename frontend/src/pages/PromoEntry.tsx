@@ -4,7 +4,16 @@ import { AgGridReact } from 'ag-grid-react';
 import { ColDef, CellValueChangedEvent } from 'ag-grid-community';
 import { Button } from '../components/common/Button.js';
 import { ConfirmDialog } from '../components/common/ConfirmDialog.js';
-import { OutletMultiSelect } from '../components/common/OutletMultiSelect.js';
+import {
+  OutletMultiSelect,
+  SPAR_OUTLETS,
+  IR_OUTLETS,
+  IR_OUTLET_TIER,
+  ALL_OUTLETS,
+  ALL_IR_OUTLETS,
+  formatOutlets,
+  normalizeOutletName,
+} from '../components/common/OutletMultiSelect.js';
 import { PageHeader } from '../components/layout/PageHeader.js';
 import {
   PromoList,
@@ -20,6 +29,7 @@ import {
   fetchPromoTypes,
   searchProducts,
   fetchProductSales,
+  type SalesSource,
   ProductSalesSummary,
   createPromo,
   updatePromo,
@@ -119,6 +129,93 @@ function monthLabel(ym?: string): string {
   return new Date(y, m - 1, 1).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' });
 }
 
+type TemplateMode = 'corporate' | 'ir';
+
+const TEMPLATE_BASE_HEADERS = [
+  'Promo Type',
+  'Location',
+  'From Date',
+  'To Date',
+  'ProCode',
+  'Product_Description',
+  'Supplier Disc %',
+  'SPAR Disc %',
+];
+const TEMPLATE_TIER_HEADERS = ['T1', 'T2', 'T3'];
+
+const TIER_LABELS: Record<string, string> = { T1: 'Big', T2: 'Medium', T3: 'Small' };
+const outletsOfTier = (tier: string) => IR_OUTLETS.filter((o) => IR_OUTLET_TIER[o] === tier);
+/** T1/T2/T3 chips only make sense once IR sizes have been filled in (IR_OUTLET_TIER). */
+const HAS_IR_SIZES = Object.keys(IR_OUTLET_TIER).length > 0;
+
+const normHeader = (k: string) => k.toLowerCase().replace(/[\s_\-%]/g, '');
+
+/**
+ * The templates have one row per outlet (Location). Rows for the same product, type, dates and
+ * discounts are merged into one row whose `__outlets` lists every outlet ("All outlets" / "All IR outlets"
+ * when all of them). Locations are SPAR outlets or IR names, detected from the names themselves.
+ * Rows without a Location are left as they are.
+ */
+function mergeLocationRows(rows: any[]): any[] {
+  const cell = (row: any, ...names: string[]) => {
+    for (const [k, v] of Object.entries(row)) if (names.includes(normHeader(k)) && v !== '') return v;
+    return '';
+  };
+  const out: any[] = [];
+  const groups = new Map<string, { row: any; locations: string[]; sizes: string[] }>();
+  for (let row of rows) {
+    const location = normalizeOutletName(String(cell(row, 'location')));
+    // Sizes marked on this row (a Y under T1/T2/T3)
+    const rowSizes = TEMPLATE_TIER_HEADERS.filter((t) => String(cell(row, t.toLowerCase())).trim());
+    if (!location) {
+      // IR file with no Location: a Y under T1/T2/T3 means the IRs of that size.
+      const marked = rowSizes;
+      if (HAS_IR_SIZES && marked.length > 0 && marked.length < TEMPLATE_TIER_HEADERS.length) {
+        row = {
+          ...row,
+          __outlets: formatOutlets(
+            IR_OUTLETS.filter((o) => marked.includes(IR_OUTLET_TIER[o])),
+            IR_OUTLETS,
+            ALL_IR_OUTLETS
+          ),
+        };
+      }
+      if (rowSizes.length > 0) row = { ...row, __sizes: rowSizes.join(', ') };
+      out.push(row);
+      continue;
+    }
+    const key = [
+      cell(row, 'procode', 'productcode', 'dcproductcode', 'dccode', 'sku'),
+      cell(row, 'promotype'),
+      cell(row, 'fromdate', 'from'),
+      cell(row, 'todate', 'to'),
+      cell(row, 'supplierdisc', 'supplierdiscount'),
+      cell(row, 'spardisc', 'spardiscount'),
+    ]
+      .map(String)
+      .join('|');
+    let group = groups.get(key);
+    if (!group) {
+      group = { row: { ...row }, locations: [], sizes: [] };
+      groups.set(key, group);
+      out.push(group.row);
+    }
+    if (!group.locations.includes(location)) group.locations.push(location);
+    for (const t of rowSizes) if (!group.sizes.includes(t)) group.sizes.push(t);
+  }
+  for (const { row, locations, sizes } of groups.values()) {
+    if (sizes.length > 0) row.__sizes = TEMPLATE_TIER_HEADERS.filter((t) => sizes.includes(t)).join(', ');
+    if (locations.every((l) => (SPAR_OUTLETS as readonly string[]).includes(l))) {
+      row.__outlets = formatOutlets(locations);
+    } else if (locations.every((l) => IR_OUTLETS.includes(l))) {
+      row.__outlets = formatOutlets(locations, IR_OUTLETS, ALL_IR_OUTLETS);
+    } else {
+      row.__outlets = locations.join(', ');
+    }
+  }
+  return out;
+}
+
 export const PromoEntry: React.FC = () => {
   const { id } = useParams<{ id?: string }>();
   const [searchParams] = useSearchParams();
@@ -211,6 +308,33 @@ export const PromoEntry: React.FC = () => {
   const [apiSuggestions, setApiSuggestions] = useState<Product[]>([]);
   const [isSearchingSuggestions, setIsSearchingSuggestions] = useState(false);
   const [isImportingExcel, setIsImportingExcel] = useState(false);
+  // Which template this list is prepared for. A new list starts without one: pick Corporate or IR first.
+  const [templateMode, setTemplateMode] = useState<TemplateMode | null>(id ? 'corporate' : null);
+  const isIr = templateMode === 'ir';
+  // IR uses the independent retailers as outlets; Corporate uses the SPAR outlets.
+  const outletList = isIr ? IR_OUTLETS : SPAR_OUTLETS;
+  const allOutletsLabel = isIr ? ALL_IR_OUTLETS : ALL_OUTLETS;
+  const chooseTemplateMode = (mode: TemplateMode) => {
+    if (mode === templateMode) return;
+    setTemplateMode(mode);
+    setEntryOutlets(mode === 'ir' ? ALL_IR_OUTLETS : ALL_OUTLETS); // the other list's names don't apply
+  };
+  // IR: which IR sizes (T1 big, T2 medium, T3 small) this promo is for. Saved on the line and written to the
+  // IR template's T1/T2/T3 columns. Once IR sizes are known (IR_OUTLET_TIER), picking a size also picks its IRs.
+  const [entrySizes, setEntrySizes] = useState<string[]>([...TEMPLATE_TIER_HEADERS]);
+  const sizesText = isIr ? entrySizes.join(', ') : '';
+  const isTierOn = (tier: string) => entrySizes.includes(tier);
+  const toggleTier = (tier: string) => {
+    const next = isTierOn(tier)
+      ? entrySizes.filter((t) => t !== tier)
+      : TEMPLATE_TIER_HEADERS.filter((t) => t === tier || entrySizes.includes(t));
+    if (next.length === 0) return; // keep at least one size selected
+    setEntrySizes(next);
+    if (HAS_IR_SIZES) {
+      const outlets = IR_OUTLETS.filter((o) => next.includes(IR_OUTLET_TIER[o]));
+      setEntryOutlets(formatOutlets(outlets, IR_OUTLETS, ALL_IR_OUTLETS));
+    }
+  };
   const [importProgress, setImportProgress] = useState<{ current: number; total: number } | null>(null);
   const excelFileInputRef = React.useRef<HTMLInputElement | null>(null);
 
@@ -219,6 +343,10 @@ export const PromoEntry: React.FC = () => {
   const [salesLookupState, setSalesLookupState] = useState<'idle' | 'loading' | 'ok' | 'none' | 'error'>('idle');
   // Guards against an older, slower sales response overwriting the product the user just selected.
   const latestSalesSkuRef = React.useRef<string | null>(null);
+  // IR promos use IR Central Sale; Corporate promos use WH Sales. A ref so the lookup callbacks always see the current one.
+  const salesSource: SalesSource = isIr ? 'ir' : 'warehouse';
+  const salesSourceRef = React.useRef<SalesSource>(salesSource);
+  salesSourceRef.current = salesSource;
 
   // Populate form and fetch sales metrics when a product is selected
   const populateSelectedProduct = useCallback(async (prod: Product) => {
@@ -251,7 +379,7 @@ export const PromoEntry: React.FC = () => {
     setSalesLookupState('loading');
     setIsSearchingSales(true);
     try {
-      const sales = await fetchProductSales(prod.sku);
+      const sales = await fetchProductSales(prod.sku, salesSourceRef.current);
       if (latestSalesSkuRef.current !== prod.sku) return; // user moved on to another product
       if (sales) {
         setActiveSalesMetrics({
@@ -279,6 +407,14 @@ export const PromoEntry: React.FC = () => {
       if (latestSalesSkuRef.current === prod.sku) setIsSearchingSales(false);
     }
   }, []);
+
+  // Switching Corporate <-> IR changes the sales source: reload the product that is currently selected.
+  useEffect(() => {
+    if (!matchedApiProduct) return;
+    latestSalesSkuRef.current = null;
+    void populateSelectedProduct(matchedApiProduct);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [salesSource]);
 
   // Trigger Product Master API & Sales API lookup for typed code
   const loadProductAndSalesData = useCallback(async (code: string) => {
@@ -453,6 +589,7 @@ export const PromoEntry: React.FC = () => {
     days: number;
     outlets: string;
     tabloid: string;
+    sizes?: string;
     comment: string;
     supplierName?: string;
     previousMonth?: number;
@@ -552,6 +689,7 @@ export const PromoEntry: React.FC = () => {
       sparContribution: sparContrib,
       outlets: params.outlets,
       tabloid: params.tabloid,
+      sizes: params.sizes ?? '',
     };
   };
 
@@ -625,6 +763,7 @@ export const PromoEntry: React.FC = () => {
       days: calculatedDurationDays,
       outlets: entryOutlets,
       tabloid: entryTabloid,
+      sizes: sizesText,
       comment: entryComment,
       supplierName: masterProduct.supplierName,
       previousMonth: activeSalesMetrics.previousMonth,
@@ -728,27 +867,33 @@ export const PromoEntry: React.FC = () => {
     }
   };
 
-  // Download blank/sample Excel template matching the required headers
-  const handleDownloadTemplate = () => {
+  // Download a blank/sample Excel template: Corporate (8 columns) or IR (adds T1/T2/T3 outlet size)
+  const handleDownloadTemplate = (kind: TemplateMode) => {
+    const headers = [...TEMPLATE_BASE_HEADERS, ...(kind === 'ir' ? TEMPLATE_TIER_HEADERS : [])];
+    const locations = kind === 'ir' ? [IR_OUTLETS[0], IR_OUTLETS[1], IR_OUTLETS[2]] : ['WATTALA', 'MALABE', 'KANDY'];
+    const sample = (
+      type: string,
+      location: string,
+      code: string,
+      desc: string
+    ): (string | number)[] => {
+      const row: (string | number)[] = [type, location, '2026-10-01', '2026-10-31', code, desc, 5, 5];
+      if (kind === 'ir') row.push(...TEMPLATE_TIER_HEADERS.map((t) => (IR_OUTLET_TIER[location] === t ? 'Y' : '')));
+      return row;
+    };
     const wsData = [
-      ['Promo Type', 'From Date', 'To Date', 'ProCode', 'Product_Description', 'Supplier Disc %', 'SPAR Disc %'],
-      ['Monthly (2nd cycle)', '2026-10-01', '2026-10-31', '00000014', 'RANCRIP CASSAVA CHIPS ORIGINAL 100G', 5, 5],
-      ['Special Promo', '2026-10-01', '2026-10-31', '00000008', 'CAMPIONI PASTA LASAGNE PLAIN #96 250G', 5, 5],
-      ['WEHD', '2026-10-01', '2026-10-31', '00000020', 'ANCHOR FRESH MILK BOTTLE 1L', 5, 5],
+      headers,
+      sample('Monthly (2nd cycle)', locations[0], '00000014', 'RANCRIP CASSAVA CHIPS ORIGINAL 100G'),
+      sample('Special Promo', locations[1], '00000008', 'CAMPIONI PASTA LASAGNE PLAIN #96 250G'),
+      sample('WEHD', locations[2], '00000020', 'ANCHOR FRESH MILK BOTTLE 1L'),
     ];
     const ws = XLSX.utils.aoa_to_sheet(wsData);
-    ws['!cols'] = [
-      { wch: 22 },
-      { wch: 14 },
-      { wch: 14 },
-      { wch: 14 },
-      { wch: 42 },
-      { wch: 16 },
-      { wch: 14 },
-    ];
+    ws['!cols'] = [22, 18, 14, 14, 14, 42, 16, 14, 6, 6, 6].slice(0, headers.length).map((wch) => ({ wch }));
+    // (IR names are long: widen Location)
+    if (kind === 'ir') ws['!cols']![1] = { wch: 34 };
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Promotion Lines');
-    XLSX.writeFile(wb, 'SPAR_Promotion_Lines_Template.xlsx');
+    XLSX.utils.book_append_sheet(wb, ws, kind === 'ir' ? 'IR Template' : 'Corporate Template');
+    XLSX.writeFile(wb, kind === 'ir' ? 'SPAR_IR_Promo_Template.xlsx' : 'SPAR_Corporate_Promo_Template.xlsx');
   };
 
   // Upload and parse Excel spreadsheet to populate promotional product lines
@@ -768,7 +913,8 @@ export const PromoEntry: React.FC = () => {
         throw new Error('No worksheet found in the uploaded Excel file.');
       }
 
-      const rows: any[] = XLSX.utils.sheet_to_json(ws, { defval: '' });
+      const rawRows: any[] = XLSX.utils.sheet_to_json(ws, { defval: '' });
+      const rows = mergeLocationRows(rawRows);
       if (!rows || rows.length === 0) {
         throw new Error('The uploaded Excel file does not contain any data rows.');
       }
@@ -853,7 +999,7 @@ export const PromoEntry: React.FC = () => {
         ).trim();
 
         const outlets = String(
-          normalizedRow['outlets'] || row['Outlets'] || entryOutlets || 'All outlets'
+          row.__outlets || normalizedRow['outlets'] || row['Outlets'] || entryOutlets || 'All outlets'
         ).trim();
 
         const tabloid = String(
@@ -900,7 +1046,7 @@ export const PromoEntry: React.FC = () => {
         let salesNet = 0;
 
         try {
-          const sales = await fetchProductSales(sku);
+          const sales = await fetchProductSales(sku, salesSource);
           if (sales) {
             previousMonth = sales.previousMonthQty ?? 0;
             lastYear = sales.lastYearQty ?? 0;
@@ -931,6 +1077,7 @@ export const PromoEntry: React.FC = () => {
           days: durationDays,
           outlets,
           tabloid,
+          sizes: String(row.__sizes ?? sizesText),
           comment,
           supplierName,
           previousMonth,
@@ -1024,7 +1171,7 @@ export const PromoEntry: React.FC = () => {
     setSalesError(null);
     setSalesSummary(null);
     try {
-      const summary = await fetchProductSales(sku);
+      const summary = await fetchProductSales(sku, salesSource);
       setSalesSummary(summary);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Sales service is currently unavailable.';
@@ -1770,8 +1917,52 @@ export const PromoEntry: React.FC = () => {
         </div>
       )}
 
+      {/* ==================== 4b. CHOOSE TEMPLATE: Corporate or IR ==================== */}
+      {isEditable && !templateMode && (
+        <div className="bg-white rounded-3xl border border-slate-200/90 shadow-xl shadow-slate-900/[0.04] overflow-hidden">
+          <div className="h-1 w-full bg-gradient-to-r from-[#E31B23] via-emerald-500 to-[#007D32]" />
+          <div className="p-5 sm:p-6 space-y-4">
+            <div>
+              <h3 className="text-sm font-bold text-slate-800">Which template is this promo list for?</h3>
+              <p className="text-xs text-slate-500">
+                Choose one to start adding products. You can switch later without losing your lines.
+              </p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {(
+                [
+                  {
+                    mode: 'corporate' as const,
+                    title: 'Corporate',
+                    text: 'Promo type, location, dates, product code, description and the supplier and SPAR discount %.',
+                  },
+                  {
+                    mode: 'ir' as const,
+                    title: 'IR',
+                    text: 'The Corporate columns plus T1, T2 and T3, the outlet size (big, medium, small).',
+                  },
+                ]
+              ).map((o) => (
+                <button
+                  key={o.mode}
+                  type="button"
+                  onClick={() => chooseTemplateMode(o.mode)}
+                  className="text-left rounded-2xl border border-slate-200 hover:border-emerald-500 hover:bg-emerald-50/50 p-4 transition cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                >
+                  <div className="flex items-center gap-2">
+                    <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
+                    <span className="text-sm font-bold text-slate-800">{o.title} template</span>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-500">{o.text}</p>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ==================== 5. DEPT STAFF INPUT (11 INPUT FIELDS ONLY) ==================== */}
-      {isEditable && (
+      {isEditable && templateMode && (
         <div className="bg-white rounded-3xl border border-slate-200/90 shadow-xl shadow-slate-900/[0.04] overflow-hidden">
           <div className="h-1 w-full bg-gradient-to-r from-[#E31B23] via-emerald-500 to-[#007D32]" />
           <div className="p-5 sm:p-6 space-y-4">
@@ -1800,6 +1991,23 @@ export const PromoEntry: React.FC = () => {
                 </strong>
               </span>
 
+              {/* Corporate / IR switch */}
+              <div className="flex items-center rounded-lg border border-slate-300 overflow-hidden text-xs font-semibold" role="group" aria-label="Template type">
+                {(['corporate', 'ir'] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => chooseTemplateMode(m)}
+                    aria-pressed={templateMode === m}
+                    className={`px-2.5 py-1.5 transition cursor-pointer ${
+                      templateMode === m ? 'bg-emerald-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    {m === 'ir' ? 'IR' : 'Corporate'}
+                  </button>
+                ))}
+              </div>
+
               {/* Excel Upload and Template Actions */}
               <div className="flex items-center gap-2 pl-3 border-l border-slate-200">
                 <input
@@ -1809,15 +2017,20 @@ export const PromoEntry: React.FC = () => {
                   accept=".xlsx, .xls, .csv"
                   className="hidden"
                 />
-                <button
-                  type="button"
-                  onClick={handleDownloadTemplate}
-                  title="Download blank Excel template matching required headers"
-                  className="px-2.5 py-1.5 rounded-lg border border-slate-300 hover:border-slate-400 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center gap-1.5 transition shadow-2xs cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5 text-slate-500" />
-                  <span>Template</span>
-                </button>
+                {(['corporate', 'ir'] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => handleDownloadTemplate(m)}
+                    title={`Download the blank ${m === 'ir' ? 'IR' : 'Corporate'} Excel template`}
+                    className={`px-2.5 py-1.5 rounded-lg border bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center gap-1.5 transition shadow-2xs cursor-pointer ${
+                      templateMode === m ? 'border-emerald-500 ring-1 ring-emerald-500' : 'border-slate-300 hover:border-slate-400'
+                    }`}
+                  >
+                    <Download className="w-3.5 h-3.5 text-slate-500" />
+                    <span>{m === 'ir' ? 'IR template' : 'Corporate template'}</span>
+                  </button>
+                ))}
                 <button
                   type="button"
                   disabled={isImportingExcel}
@@ -2054,11 +2267,11 @@ export const PromoEntry: React.FC = () => {
                 </div>
               </div>
 
-              {/* Live Sales API metrics: latest sales month | same month last year | 3-month average */}
+              {/* Live sales metrics (IR Central Sale for IR, WH Sales for Corporate): last month | last year | 3-month average */}
               {salesLookupState === 'loading' ? (
                 <div className="flex items-center gap-2 bg-white border border-slate-200/90 rounded-lg px-4 py-3 text-slate-500">
                   <div className="w-3.5 h-3.5 border-2 border-emerald-600 border-t-transparent rounded-full animate-spin" />
-                  <span>Loading sales history from Sales API…</span>
+                  <span>Loading sales history from {isIr ? 'IR Central Sale' : 'WH Sales'}…</span>
                 </div>
               ) : salesLookupState === 'none' ? (
                 <div className="bg-white border border-amber-200 rounded-lg px-4 py-3 text-amber-800">
@@ -2070,6 +2283,9 @@ export const PromoEntry: React.FC = () => {
                 </div>
               ) : salesLookupState === 'ok' ? (
                 <div className="flex flex-col items-end gap-1">
+                  <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                    Sales source: <span className={isIr ? 'text-violet-700' : 'text-sky-700'}>{isIr ? 'IR Central Sale' : 'WH Sales'}</span>
+                  </span>
                   <div className="flex items-center bg-white border border-slate-200/90 rounded-lg p-1.5 shadow-xs divide-x divide-slate-200">
                     <div className="px-3 text-center">
                       <span className="block text-[10px] uppercase font-bold text-slate-500 tracking-wider">
@@ -2127,10 +2343,39 @@ export const PromoEntry: React.FC = () => {
 
           {/* Sub-row Options */}
           <div className="grid grid-cols-12 gap-3 items-end pt-2 border-t border-slate-100">
+            {/* IR only: outlet size (T1 big, T2 medium, T3 small) */}
+            {isIr && (
+              <div className="col-span-12 order-first flex flex-wrap items-center gap-2">
+                <span className="text-xs font-semibold text-slate-500">IR size</span>
+                {TEMPLATE_TIER_HEADERS.map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => toggleTier(t)}
+                    aria-pressed={isTierOn(t)}
+                    title={`${t} = ${TIER_LABELS[t].toLowerCase()} IR`}
+                    className={`px-3 py-1 rounded-full border text-xs font-semibold transition cursor-pointer ${
+                      isTierOn(t)
+                        ? 'bg-emerald-600 border-emerald-600 text-white'
+                        : 'bg-white border-slate-300 text-slate-600 hover:border-slate-400'
+                    }`}
+                  >
+                    {t} · {TIER_LABELS[t]}
+                    {HAS_IR_SIZES ? ` (${outletsOfTier(t).length})` : ''}
+                  </button>
+                ))}
+                <span className="text-[11px] text-slate-400">
+                  {HAS_IR_SIZES
+                    ? 'Pick the IR sizes this promo is for; their outlets are selected below.'
+                    : 'Pick the IR sizes this promo is for. They go into the T1, T2 and T3 columns of the IR template.'}
+                </span>
+              </div>
+            )}
+
             {/* 8. Outlets */}
             <div className="col-span-12 sm:col-span-6 md:col-span-3">
-              <label className="block text-xs font-semibold text-slate-500 mb-1">Outlets</label>
-              <OutletMultiSelect value={entryOutlets} onChange={setEntryOutlets} />
+              <label className="block text-xs font-semibold text-slate-500 mb-1">{isIr ? 'IR outlets' : 'Outlets'}</label>
+              <OutletMultiSelect value={entryOutlets} onChange={setEntryOutlets} outlets={outletList} allLabel={allOutletsLabel} />
             </div>
 
             {/* 9. Tabloid Feature */}
@@ -2537,7 +2782,10 @@ export const PromoEntry: React.FC = () => {
                       </td>
 
                       {/* 51. Outlet */}
-                      <td className="py-2 px-2.5 text-slate-600 whitespace-nowrap">{l.outlets || 'All outlets'}</td>
+                      <td className="py-2 px-2.5 text-slate-600 whitespace-nowrap">
+                        {l.outlets || 'All outlets'}
+                        {l.sizes ? <span className="block text-[10px] font-semibold text-emerald-700">{l.sizes}</span> : null}
+                      </td>
 
                       {/* 52. Action */}
                       <td className="py-2 px-2 text-center">

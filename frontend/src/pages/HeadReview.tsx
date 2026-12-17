@@ -17,6 +17,8 @@ import {
 import { formatDate, formatZar } from '../utils/formatters.js';
 import { promoTypeLabel } from '../utils/promoLinks.js';
 import { LINE_PROMO_TYPES, linePromoType } from '../utils/linePromoTypes.js';
+import { lineTemplate, promoTemplates } from '../utils/lineTemplate.js';
+import { TemplateBadge, TemplateBadges } from '../components/common/TemplateBadge.js';
 import { PromoTypeQueue } from '../components/headReview/PromoTypeQueue.js';
 import {
   Check,
@@ -371,6 +373,13 @@ export const HeadReview: React.FC = () => {
           }`,
       },
       {
+        headerName: 'Template',
+        colId: 'template',
+        width: 105,
+        valueGetter: (p: any) => (p.data ? lineTemplate(p.data) : ''),
+        cellRenderer: (p: any) => (p.value ? <TemplateBadge template={p.value} /> : null),
+      },
+      {
         headerName: 'Mechanic',
         field: 'mechanic',
         width: 130,
@@ -575,6 +584,13 @@ export const HeadReview: React.FC = () => {
             <span className="text-slate-400 font-medium block">Promo Mechanism</span>
             <span className="font-semibold text-slate-800 text-sm mt-0.5 capitalize">
               {detailPromo.promoType.replace('_', ' ').toLowerCase()}
+            </span>
+          </div>
+
+          <div>
+            <span className="text-slate-400 font-medium block">Template</span>
+            <span className="mt-1 block">
+              <TemplateBadges templates={promoTemplates(detailPromo)} />
             </span>
           </div>
 
@@ -1217,6 +1233,7 @@ export const HeadReview: React.FC = () => {
                   <th className="py-3 px-4">Created By</th>
                   <th className="py-3 px-4">Submitted Date</th>
                   <th className="py-3 px-4">Promo Type</th>
+                  <th className="py-3 px-4">Template</th>
                   <th className="py-3 px-4">Status</th>
                   <th className="py-3 px-4 text-right">Actions</th>
                 </tr>
@@ -1247,6 +1264,9 @@ export const HeadReview: React.FC = () => {
                       </td>
                       <td className="py-3 px-4 text-slate-600 whitespace-nowrap">
                         {promoTypeLabel(p.promoType)}
+                      </td>
+                      <td className="py-3 px-4">
+                        <TemplateBadges templates={promoTemplates(p)} />
                       </td>
                       <td className="py-3 px-4">
                         <StatusBadge status={p.status} />

@@ -150,6 +150,8 @@ export interface PromoLine {
   sparContribution?: number;
   outlets?: string;
   tabloid?: string;
+  /** IR template sizes this line is for, e.g. "T1, T3". */
+  sizes?: string;
 }
 
 export interface SpecialPromoLine {
@@ -196,6 +198,7 @@ export interface SpecialPromoLine {
   sparContribution: number;
   outlets: string;
   tabloid: string;
+  sizes?: string;
   productId?: string;
   product?: Product;
 }

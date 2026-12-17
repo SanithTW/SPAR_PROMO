@@ -3,6 +3,7 @@ import { AuthenticatedRequest, RoleType, PromoStatus } from '../types/index.js';
 import * as promoService from '../services/promoService.js';
 import * as approvedPromoService from '../services/approvedPromoService.js';
 import { exportService } from '../services/exportService.js';
+import { generateTemplateExcel } from '../services/templateExportService.js';
 import { sendError } from '../utils/response.js';
 import { dbStore } from '../data/dbStore.js';
 
@@ -179,7 +180,8 @@ export async function exportBatchApprovedPromos(req: AuthenticatedRequest, res: 
     }
 
     const { search, departmentId, promoType, startDate, endDate, format } = req.query;
-    const exportFormat = String(format || 'excel').toLowerCase() === 'pdf' ? 'pdf' : 'excel';
+    const requested = String(format || 'excel').toLowerCase();
+    const exportFormat = requested === 'pdf' ? 'pdf' : requested === 'corporate' ? 'corporate' : requested === 'ir' ? 'ir' : 'excel';
 
     const first = await approvedPromoService.getApprovedPromos(req.user, {
       search: search as string | undefined,
@@ -218,6 +220,13 @@ export async function exportBatchApprovedPromos(req: AuthenticatedRequest, res: 
     });
 
     const stamp = new Date().toISOString().split('T')[0];
+    if (exportFormat === 'corporate' || exportFormat === 'ir') {
+      const templateBuffer = await generateTemplateExcel(promos, exportFormat);
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename="promo_${exportFormat}_template_${stamp}.xlsx"`);
+      res.setHeader('Content-Length', templateBuffer.length);
+      return res.status(200).send(templateBuffer);
+    }
     if (exportFormat === 'pdf') {
       const pdfBuffer = await exportService.generateBatchPdf(promos);
       res.setHeader('Content-Type', 'application/pdf');

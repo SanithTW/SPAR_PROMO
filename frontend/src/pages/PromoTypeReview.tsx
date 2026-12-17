@@ -8,6 +8,8 @@ import { PromoLine, PromoList } from '../types/index.js';
 import { fetchHeadReviewList, headReviewByType, TypeReviewResult } from '../services/promoService.js';
 import { formatDate, formatZar } from '../utils/formatters.js';
 import { linePromoType, linePromoTypeStyle } from '../utils/linePromoTypes.js';
+import { lineTemplate } from '../utils/lineTemplate.js';
+import { TemplateBadge } from '../components/common/TemplateBadge.js';
 
 interface PromoGroup {
   promo: PromoList;
@@ -341,8 +343,9 @@ export const PromoTypeReview: React.FC = () => {
                             />
                           </td>
                           <td className="py-2 px-3">
-                            <span className="font-mono text-[11px] text-slate-500 block">
+                            <span className="font-mono text-[11px] text-slate-500 flex items-center gap-1.5">
                               {l.product?.sku || l.productId}
+                              <TemplateBadge template={lineTemplate(l)} />
                             </span>
                             <span className="font-semibold text-slate-800 truncate block" title={l.product?.name}>
                               {l.product?.name || '—'}

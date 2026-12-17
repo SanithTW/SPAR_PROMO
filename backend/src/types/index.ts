@@ -128,6 +128,8 @@ export interface PromoLineExtendedFields {
   sparContribution?: number | null;
   outlets?: string | null;
   tabloid?: string | null;
+  /** IR template: which IR sizes the line is for, e.g. "T1, T3" (T1 big, T2 medium, T3 small). */
+  sizes?: string | null;
 }
 
 export interface PromoLineData extends PromoLineExtendedFields {

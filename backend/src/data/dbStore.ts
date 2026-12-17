@@ -23,7 +23,7 @@ const EXTENDED_LINE_KEYS: Array<keyof PromoLineExtendedFields> = [
   'avg3Months', 'previousMonth', 'lastYear', 'salesNet', 'depQty', 'subDepQty',
   'productClassQty', 'segmentRank', 'avgPromoQty', 'avgPromoValue', 'sparContributionBase',
   'incSales', 'salesIncreasePct', 'incSales5', 'forecastedQty', 'forecastedValue',
-  'totalSavings', 'supplierContribution', 'sparContribution', 'outlets', 'tabloid',
+  'totalSavings', 'supplierContribution', 'sparContribution', 'outlets', 'tabloid', 'sizes',
 ];
 
 function extractExtendedLineFields(input: Record<string, unknown>): PromoLineExtendedFields {

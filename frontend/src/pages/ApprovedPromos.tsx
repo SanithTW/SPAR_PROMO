@@ -78,7 +78,7 @@ export const ApprovedPromos: React.FC = () => {
 
   // Export State
   const [exportingId, setExportingId] = useState<string | null>(null);
-  const [exportType, setExportType] = useState<'excel' | 'pdf' | null>(null);
+  const [exportType, setExportType] = useState<'excel' | 'pdf' | 'corporate' | 'ir' | null>(null);
   const [exportMessage, setExportMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const handleExportExcel = async (promoIdToExport: string, code: string) => {
@@ -783,6 +783,45 @@ export const ApprovedPromos: React.FC = () => {
             >
               Export All PDF
             </Button>
+            {(['corporate', 'ir'] as const).map((kind) => (
+              <Button
+                key={kind}
+                variant="outline"
+                size="sm"
+                leftIcon={<FileSpreadsheet className="w-4 h-4" />}
+                isLoading={exportingId === 'batch' && exportType === kind}
+                disabled={!!exportingId || promos.length === 0}
+                onClick={async () => {
+                  const label = kind === 'ir' ? 'IR' : 'Corporate';
+                  setExportingId('batch');
+                  setExportType(kind);
+                  setExportMessage(null);
+                  try {
+                    await exportBatchApprovedPromos(
+                      {
+                        search: searchQuery.trim() || undefined,
+                        departmentId: departmentFilter || undefined,
+                        promoType: promoTypeFilter || undefined,
+                        startDate: startDateFilter || undefined,
+                        endDate: endDateFilter || undefined,
+                      },
+                      kind
+                    );
+                    setExportMessage({ type: 'success', text: `${label} template exported successfully.` });
+                  } catch (err) {
+                    setExportMessage({
+                      type: 'error',
+                      text: err instanceof Error ? err.message : `${label} template export failed.`,
+                    });
+                  } finally {
+                    setExportingId(null);
+                    setExportType(null);
+                  }
+                }}
+              >
+                {kind === 'ir' ? 'IR Template' : 'Corporate Template'}
+              </Button>
+            ))}
           </div>
         }
       />

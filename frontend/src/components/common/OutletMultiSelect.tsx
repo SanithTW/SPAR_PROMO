@@ -20,38 +20,108 @@ export const SPAR_OUTLETS = [
 ];
 
 export const ALL_OUTLETS = 'All outlets';
+export const ALL_IR_OUTLETS = 'All IR outlets';
 
-/** "WATTALA, KANDY" -> ['WATTALA', 'KANDY'], in SPAR_OUTLETS order; "All outlets" (or nothing) -> []. */
-export function parseOutlets(value: string | null | undefined): string[] {
+/** Upper-case, single spaces, " - " around dashes, "(CONTRACT)" without inner spaces. */
+export const normalizeOutletName = (name: string): string =>
+  name
+    .toUpperCase()
+    .replace(/\s+/g, ' ')
+    .replace(/\(\s+/g, '(')
+    .replace(/\s+\)/g, ')')
+    .replace(/\s*-\s*/g, ' - ')
+    .trim();
+
+/** Independent retailers (IR template locations). Mirrors backend/src/config/outlets.ts. */
+export const IR_OUTLETS: readonly string[] = [
+  'NIRMAL SUPER',
+  'DK SUPER',
+  'ANANDA SUPER',
+  'D AND J SUPER',
+  'PAHAN SUPER',
+  'WIJAYA SUPER',
+  'D & S SUPER',
+  'WICKRAMA SUPER',
+  'LIYANAGE SUPER',
+  'RUPIKA SUPER',
+  'NIMAL SUPER / HYPERMART',
+  'SHAKUNI SUPER',
+  'PRIMART FOODS',
+  'SSA SUPER',
+  'MAHARAJA  - WELLAWATTA',
+  'LEENA SUPER ',
+  'KUMARA SUPER ',
+  'RAHEEM SUPER  ( CONTRACT )',
+  'GAMAGE SUPER ',
+  'KUMARAGE SUPER   ( CONTRACT ) ',
+  'MAHARAJA - KOTAHENA ',
+  'RANASINGHE SUPER ',
+  'CHANDRA SUPER  - GODAKAWELA',
+  'CHANDRA SUPER  - GANEGAMA',
+  'GAMAGE SUPER  - UDUGAMA ',
+  'RTS SUPER  - AMBALANGODA',
+  'NEBULA SUPER  - ALUTHGAMA',
+  'PTI SUPER   -  KESBAWA ',
+  'WIN WILL SUPER  - WATHUREGAMA ',
+  'SK SUPER  - RADAWANA ',
+  'DAYARATHNA SUPER  - POLGASOVITA',
+  'CHETHANA SUPER - ELPITYA ',
+  'GAMAGE SUPER  - NAGODA ',
+  'CHANDRA SUPER - PELMADULLA ',
+  'CHANDRA SUPER  - PILIYANDALA',
+].map(normalizeOutletName);
+
+/**
+ * Size of each IR for the IR template's T1/T2/T3 (big / medium / small), keyed by the names above.
+ * NOT FILLED IN YET: no size list has been provided. Mirrors backend/src/config/outlets.ts.
+ * Example: 'NIRMAL SUPER': 'T1'.
+ */
+export const IR_OUTLET_TIER: Record<string, 'T1' | 'T2' | 'T3'> = {};
+
+/** "WATTALA, KANDY" -> ['WATTALA', 'KANDY'], in list order; "All outlets" (or nothing) -> []. */
+export function parseOutlets(value: string | null | undefined, list: readonly string[] = SPAR_OUTLETS): string[] {
   const picked = new Set(
     String(value || '')
       .split(',')
-      .map((s) => s.trim().toUpperCase())
+      .map(normalizeOutletName)
       .filter(Boolean)
   );
-  return SPAR_OUTLETS.filter((o) => picked.has(o));
+  return list.filter((o) => picked.has(o));
 }
 
-/** Selected outlets as the saved text; none selected (or every one) means "All outlets". */
-export function formatOutlets(selected: string[]): string {
-  if (selected.length === 0 || selected.length === SPAR_OUTLETS.length) return ALL_OUTLETS;
-  return SPAR_OUTLETS.filter((o) => selected.includes(o)).join(', ');
+/** Selected outlets as the saved text; none selected (or every one) means "All outlets" / "All IR outlets". */
+export function formatOutlets(
+  selected: string[],
+  list: readonly string[] = SPAR_OUTLETS,
+  allLabel: string = ALL_OUTLETS
+): string {
+  if (selected.length === 0 || selected.length === list.length) return allLabel;
+  return list.filter((o) => selected.includes(o)).join(', ');
 }
 
 interface OutletMultiSelectProps {
   /** Saved text: "All outlets" or a comma-separated list such as "WATTALA, KANDY". */
   value: string;
   onChange: (value: string) => void;
+  /** Outlets to choose from (default: the SPAR outlets). */
+  outlets?: readonly string[];
+  /** Saved text meaning every outlet in the list (default: "All outlets"). */
+  allLabel?: string;
 }
 
 /** Dropdown with a checkbox per outlet. Ticking none (or "All outlets") means the line runs everywhere. */
-export const OutletMultiSelect: React.FC<OutletMultiSelectProps> = ({ value, onChange }) => {
+export const OutletMultiSelect: React.FC<OutletMultiSelectProps> = ({
+  value,
+  onChange,
+  outlets = SPAR_OUTLETS,
+  allLabel = ALL_OUTLETS,
+}) => {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   // The list is rendered on <body> (the form cards clip overflow), placed under the button.
   const [pos, setPos] = useState<{ top: number; left: number; width: number; maxHeight: number } | null>(null);
-  const selected = parseOutlets(value);
+  const selected = parseOutlets(value, outlets);
   const isAll = selected.length === 0;
 
   useLayoutEffect(() => {
@@ -90,10 +160,16 @@ export const OutletMultiSelect: React.FC<OutletMultiSelectProps> = ({ value, onC
   }, [open]);
 
   const toggle = (outlet: string) =>
-    onChange(formatOutlets(selected.includes(outlet) ? selected.filter((o) => o !== outlet) : [...selected, outlet]));
+    onChange(
+      formatOutlets(
+        selected.includes(outlet) ? selected.filter((o) => o !== outlet) : [...selected, outlet],
+        outlets,
+        allLabel
+      )
+    );
 
   const summary = isAll
-    ? 'All outlets (Default)'
+    ? `${allLabel} (Default)`
     : selected.length <= 2
       ? selected.join(', ')
       : `${selected.length} outlets selected`;
@@ -105,7 +181,7 @@ export const OutletMultiSelect: React.FC<OutletMultiSelectProps> = ({ value, onC
         onClick={() => setOpen((o) => !o)}
         aria-haspopup="listbox"
         aria-expanded={open}
-        title={isAll ? ALL_OUTLETS : selected.join(', ')}
+        title={isAll ? allLabel : selected.join(', ')}
         className="w-full flex items-center justify-between gap-2 bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-700 text-left focus:outline-none focus:ring-1 focus:ring-emerald-600"
       >
         <span className="truncate">{summary}</span>
@@ -120,9 +196,9 @@ export const OutletMultiSelect: React.FC<OutletMultiSelectProps> = ({ value, onC
           style={{ position: 'fixed', top: pos.top, left: pos.left, width: pos.width, maxHeight: pos.maxHeight }}
           className="z-50 overflow-y-auto bg-white border border-slate-200 rounded-lg shadow-lg py-1 text-xs"
         >
-          <OutletOption label="All outlets (Default)" checked={isAll} onToggle={() => onChange(ALL_OUTLETS)} />
+          <OutletOption label={`${allLabel} (Default)`} checked={isAll} onToggle={() => onChange(allLabel)} />
           <div className="my-1 border-t border-slate-100" />
-          {SPAR_OUTLETS.map((outlet) => (
+          {outlets.map((outlet) => (
             <OutletOption
               key={outlet}
               label={outlet}
@@ -133,7 +209,7 @@ export const OutletMultiSelect: React.FC<OutletMultiSelectProps> = ({ value, onC
           {!isAll && (
             <div className="px-3 pt-1.5 pb-1 mt-1 border-t border-slate-100 flex justify-between text-[11px]">
               <span className="text-slate-500">{selected.length} selected</span>
-              <button type="button" onClick={() => onChange(ALL_OUTLETS)} className="text-emerald-700 font-semibold hover:underline">
+              <button type="button" onClick={() => onChange(allLabel)} className="text-emerald-700 font-semibold hover:underline">
                 Clear
               </button>
             </div>

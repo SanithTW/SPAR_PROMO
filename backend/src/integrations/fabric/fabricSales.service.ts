@@ -161,23 +161,63 @@ export interface FabricProductSalesData {
   }>;
 }
 
-/** Monthly totals (all months in the warehouse) and the 10 latest lines for one product. */
-export async function getProductSalesData(productCode: string): Promise<FabricProductSalesData | null> {
+/**
+ * Where sales history comes from:
+ *  - warehouse: "WH Sales", the shop sales table (Corporate promos)
+ *  - ir: "IR Central Sale", SPAR's sales to independent retailers (IR promos)
+ * Column names differ between the two tables.
+ */
+export type SalesSource = 'warehouse' | 'ir';
+
+const SOURCES: Record<
+  SalesSource,
+  { table: string; code: string; date: string; desc: string; qty: string; amount: string; invoice: string; where: string; price: string }
+> = {
+  warehouse: {
+    table: TABLE,
+    code: 'INVDET_PROCODE',
+    date: 'INVDET_TXNDATE',
+    desc: 'INVDET_PRODESC',
+    qty: 'CusQty',
+    amount: 'NetSales',
+    invoice: 'INVDET_INVNO',
+    where: 'LOC_DESC',
+    price: 'INVDET_PROSELLING',
+  },
+  ir: {
+    table: 'dbo.Fact_CIR_Sales',
+    code: '[Product Code]',
+    date: '[Date]',
+    desc: '[Product Desc]',
+    qty: '[Qty]',
+    amount: '[Amount]',
+    invoice: '[Invoice Number]',
+    where: '[Customer Name]', // the retailer that bought
+    price: '[Selling Price]',
+  },
+};
+
+/** Monthly totals (all months in the chosen table) and the 10 latest lines for one product. */
+export async function getProductSalesData(
+  productCode: string,
+  source: SalesSource = 'warehouse'
+): Promise<FabricProductSalesData | null> {
+  const c = SOURCES[source];
   const params = { code: productCode.trim().padStart(8, '0') };
   const [monthly, recent] = await Promise.all([
     fabricClient.query<Record<string, any>>(
-      'product monthly sales',
-      `SELECT CONVERT(char(7), INVDET_TXNDATE, 126) AS month, MAX(INVDET_PRODESC) AS productDesc,
-              SUM(CusQty) AS qty, SUM(NetSales) AS amount, COUNT(DISTINCT INVDET_INVNO) AS transactions
-         FROM ${TABLE} WHERE INVDET_PROCODE = @code
-        GROUP BY CONVERT(char(7), INVDET_TXNDATE, 126) ORDER BY month`,
+      `product monthly sales (${source})`,
+      `SELECT CONVERT(char(7), ${c.date}, 126) AS month, MAX(${c.desc}) AS productDesc,
+              SUM(${c.qty}) AS qty, SUM(${c.amount}) AS amount, COUNT(DISTINCT ${c.invoice}) AS transactions
+         FROM ${c.table} WHERE ${c.code} = @code
+        GROUP BY CONVERT(char(7), ${c.date}, 126) ORDER BY month`,
       params
     ),
     fabricClient.query<Record<string, any>>(
-      'product recent sales lines',
-      `SELECT TOP 10 INVDET_INVNO AS invoiceNumber, INVDET_TXNDATE AS invoiceDate, LOC_DESC AS locationDesc,
-              CusQty AS qty, INVDET_PROSELLING AS sellingPrice, NetSales AS amount
-         FROM ${TABLE} WHERE INVDET_PROCODE = @code ORDER BY INVDET_TXNDATE DESC, INVDET_INVNO DESC`,
+      `product recent sales lines (${source})`,
+      `SELECT TOP 10 ${c.invoice} AS invoiceNumber, ${c.date} AS invoiceDate, ${c.where} AS locationDesc,
+              ${c.qty} AS qty, ${c.price} AS sellingPrice, ${c.amount} AS amount
+         FROM ${c.table} WHERE ${c.code} = @code ORDER BY ${c.date} DESC, ${c.invoice} DESC`,
       params
     ),
   ]);
@@ -261,6 +301,78 @@ export async function querySalesLines(f: {
       selling_price: String(r.INVDET_PROSELLING ?? 0),
       gross_amount: String(r.GrossSales ?? 0),
       amount: String(r.NetSales ?? 0),
+    })),
+  };
+}
+
+export interface IrSalesFilter {
+  dateFrom?: string; // YYYY-MM-DD
+  dateTo?: string; // YYYY-MM-DD (inclusive)
+  productCodes?: string[];
+  customerCodes?: string[];
+  limit?: number;
+  offset?: number;
+}
+
+/** IR Central Sale (dbo.Fact_CIR_Sales) summed per product and retailer. Returns/credit notes net off. */
+export async function getIrSalesByProductAndCustomer(f: IrSalesFilter) {
+  const to = f.dateTo ? parseDay(f.dateTo, 'date_to') : new Date(new Date().setUTCHours(0, 0, 0, 0));
+  const from = f.dateFrom ? parseDay(f.dateFrom, 'date_from') : new Date(to.getTime() - (DEFAULT_DAYS - 1) * 86400000);
+  if (from > to) throw new FabricSalesInputError('date_from must not be after date_to.');
+  if ((to.getTime() - from.getTime()) / 86400000 > MAX_RANGE_DAYS) {
+    throw new FabricSalesInputError(`Date range cannot exceed ${MAX_RANGE_DAYS} days.`);
+  }
+  const limit = Math.min(Math.max(f.limit ?? 200, 1), MAX_LIMIT);
+  const offset = Math.max(f.offset ?? 0, 0);
+  const params: Record<string, string | number | Date> = {
+    from,
+    toExclusive: new Date(to.getTime() + 86400000),
+    limit,
+    offset,
+  };
+  const where = ['[Date] >= @from', '[Date] < @toExclusive'];
+  const addList = (values: string[] | undefined, column: string, prefix: string, pad: number) => {
+    const clean = Array.from(new Set((values ?? []).map((v) => v.trim()).filter(Boolean)));
+    if (!clean.length) return;
+    if (clean.length > MAX_CODES) throw new FabricSalesInputError(`At most ${MAX_CODES} ${prefix} values allowed.`);
+    where.push(`${column} IN (${clean.map((v, i) => ((params[`${prefix}${i}`] = v.padStart(pad, '0')), `@${prefix}${i}`)).join(', ')})`);
+  };
+  addList(f.productCodes, '[Product Code]', 'pc', 8);
+  addList(f.customerCodes, '[Customer Code]', 'cc', 10);
+
+  const rows = await fabricClient.query<Record<string, any>>(
+    'IR sales by product and customer',
+    `SELECT [Product Code] AS productCode, MAX([Product Desc]) AS productDesc,
+            [Customer Code] AS customerCode, MAX([Customer Name]) AS customerName,
+            SUM([Qty]) AS qty, SUM([Amount]) AS amount,
+            COUNT(DISTINCT [Invoice Number]) AS invoiceCount,
+            MIN([Date]) AS firstSaleDate, MAX([Date]) AS lastSaleDate,
+            COUNT(*) OVER() AS totalRows
+       FROM dbo.Fact_CIR_Sales
+      WHERE ${where.join(' AND ')}
+      GROUP BY [Product Code], [Customer Code]
+      ORDER BY SUM([Amount]) DESC, [Product Code], [Customer Code]
+     OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY`,
+    params
+  );
+  const money = (v: unknown) => Math.round((Number(v) || 0) * 100) / 100;
+  const day = (v: unknown) => (v ? new Date(v as string).toISOString().substring(0, 10) : null);
+  return {
+    dateFrom: isoDay(from),
+    dateTo: isoDay(to),
+    total: rows.length ? Number(rows[0].totalRows) : 0,
+    limit,
+    offset,
+    items: rows.map((r) => ({
+      productCode: r.productCode,
+      productDesc: r.productDesc,
+      customerCode: r.customerCode,
+      customerName: r.customerName,
+      qty: money(r.qty),
+      amount: money(r.amount),
+      invoiceCount: Number(r.invoiceCount) || 0,
+      firstSaleDate: day(r.firstSaleDate),
+      lastSaleDate: day(r.lastSaleDate),
     })),
   };
 }

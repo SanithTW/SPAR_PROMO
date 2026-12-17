@@ -105,8 +105,12 @@ export async function searchProducts(query: string, departmentId?: string): Prom
   return apiRequest<Product[]>(`/products/search?${params.toString()}`);
 }
 
-export async function fetchProductSales(code: string): Promise<ProductSalesSummary | null> {
-  return apiRequest<ProductSalesSummary | null>(`/sales/product/${encodeURIComponent(code)}`);
+/** Sales source: 'warehouse' = WH Sales (shops, Corporate promos); 'ir' = IR Central Sale (sales to independent retailers). */
+export type SalesSource = 'warehouse' | 'ir';
+
+export async function fetchProductSales(code: string, source: SalesSource = 'warehouse'): Promise<ProductSalesSummary | null> {
+  const query = source === 'ir' ? '?source=ir' : '';
+  return apiRequest<ProductSalesSummary | null>(`/sales/product/${encodeURIComponent(code)}${query}`);
 }
 
 export async function createPromo(data: {
@@ -249,7 +253,7 @@ export async function exportPromoPdf(id: string, fallbackFilename = 'promo_repor
 
 export async function exportBatchApprovedPromos(
   params: ApprovedPromoFilterParams = {},
-  format: 'excel' | 'pdf' = 'excel'
+  format: 'excel' | 'pdf' | 'corporate' | 'ir' = 'excel'
 ): Promise<void> {
   const query = new URLSearchParams();
   if (params.search) query.append('search', params.search);
@@ -259,9 +263,10 @@ export async function exportBatchApprovedPromos(
   if (params.endDate) query.append('endDate', params.endDate);
   query.append('format', format);
   const ext = format === 'pdf' ? 'pdf' : 'xlsx';
+  const name = format === 'corporate' || format === 'ir' ? `promo_${format}_template` : 'approved_promos_batch';
   return apiDownload(
     `/approved-promos/export/batch?${query.toString()}`,
-    `approved_promos_batch_${new Date().toISOString().slice(0, 10)}.${ext}`
+    `${name}_${new Date().toISOString().slice(0, 10)}.${ext}`
   );
 }
 
