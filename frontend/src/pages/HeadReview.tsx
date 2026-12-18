@@ -16,8 +16,9 @@ import {
 } from '../services/promoService.js';
 import { formatDate, formatZar } from '../utils/formatters.js';
 import { promoTypeLabel } from '../utils/promoLinks.js';
-import { LINE_PROMO_TYPES, linePromoType } from '../utils/linePromoTypes.js';
+import { LINE_PROMO_TYPES, linePromoType, usePromotionTypes } from '../utils/linePromoTypes.js';
 import { lineTemplate, promoTemplates } from '../utils/lineTemplate.js';
+import { useOutlets } from '../components/common/OutletMultiSelect.js';
 import { TemplateBadge, TemplateBadges } from '../components/common/TemplateBadge.js';
 import { PromoTypeQueue } from '../components/headReview/PromoTypeQueue.js';
 import {
@@ -38,6 +39,8 @@ import {
 import { useAuth } from '../contexts/AuthContext.js';
 
 export const HeadReview: React.FC = () => {
+  useOutlets(); // so IR retailers added in Master Data count as IR
+  usePromotionTypes(); // promotion types come from Master Data
   const { id } = useParams<{ id?: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();

@@ -7,9 +7,10 @@ import { Modal } from '../components/common/Modal.js';
 import { PromoLine, PromoList } from '../types/index.js';
 import { fetchHeadReviewList, headReviewByType, TypeReviewResult } from '../services/promoService.js';
 import { formatDate, formatZar } from '../utils/formatters.js';
-import { linePromoType, linePromoTypeStyle } from '../utils/linePromoTypes.js';
+import { linePromoType, linePromoTypeStyle, usePromotionTypes } from '../utils/linePromoTypes.js';
 import { lineTemplate } from '../utils/lineTemplate.js';
 import { TemplateBadge } from '../components/common/TemplateBadge.js';
+import { useOutlets } from '../components/common/OutletMultiSelect.js';
 
 interface PromoGroup {
   promo: PromoList;
@@ -26,6 +27,8 @@ const pct = (v: number | null | undefined) => (v == null ? '—' : `${Number(v).
  * across every promo list waiting for review.
  */
 export const PromoTypeReview: React.FC = () => {
+  useOutlets(); // so IR retailers added in Master Data count as IR
+  usePromotionTypes(); // promotion types come from Master Data
   const { type = '' } = useParams<{ type: string }>();
   const navigate = useNavigate();
 

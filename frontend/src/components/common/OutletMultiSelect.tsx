@@ -1,9 +1,10 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown } from 'lucide-react';
+import { fetchOutlets, OutletRecord } from '../../services/promoService.js';
 
-/** SPAR outlets a promo line can be limited to. */
-export const SPAR_OUTLETS = [
+/** SPAR outlets a promo line can be limited to. Replaced by the Master Data list once it loads (see useOutlets). */
+export const SPAR_OUTLETS: string[] = [
   'WATTALA',
   'THALAWATHUGODA',
   'KELANIYA',
@@ -33,7 +34,7 @@ export const normalizeOutletName = (name: string): string =>
     .trim();
 
 /** Independent retailers (IR template locations). Mirrors backend/src/config/outlets.ts. */
-export const IR_OUTLETS: readonly string[] = [
+export const IR_OUTLETS: string[] = [
   'NIRMAL SUPER',
   'DK SUPER',
   'ANANDA SUPER',
@@ -77,6 +78,53 @@ export const IR_OUTLETS: readonly string[] = [
  * Example: 'NIRMAL SUPER': 'T1'.
  */
 export const IR_OUTLET_TIER: Record<string, 'T1' | 'T2' | 'T3'> = {};
+
+/** Every IR ever added (even switched off), so older promo lines still count as IR. */
+export const IR_KNOWN_OUTLETS: string[] = [...IR_OUTLETS];
+
+/**
+ * Outlet lists from Master Data. The arrays above are updated in place, so existing code that reads
+ * them sees the new lists; components call useOutlets() to re-render when they arrive or change.
+ */
+type OutletListener = () => void;
+const listeners = new Set<OutletListener>();
+let loadPromise: Promise<void> | null = null;
+
+function applyOutlets(rows: OutletRecord[]) {
+  const named = rows.map((r) => ({ ...r, name: normalizeOutletName(r.name) }));
+  const active = named.filter((r) => r.active !== false);
+  SPAR_OUTLETS.splice(0, SPAR_OUTLETS.length, ...active.filter((r) => r.kind === 'corporate').map((r) => r.name));
+  IR_OUTLETS.splice(0, IR_OUTLETS.length, ...active.filter((r) => r.kind === 'ir').map((r) => r.name));
+  IR_KNOWN_OUTLETS.splice(0, IR_KNOWN_OUTLETS.length, ...named.filter((r) => r.kind === 'ir').map((r) => r.name));
+  for (const k of Object.keys(IR_OUTLET_TIER)) delete IR_OUTLET_TIER[k];
+  for (const r of active) if (r.kind === 'ir' && r.tier) IR_OUTLET_TIER[r.name] = r.tier;
+  listeners.forEach((l) => l());
+}
+
+/** Fetch the outlet lists (once, or again after Master Data changes them). A failure keeps the built-in lists. */
+export function loadOutlets(force = false): Promise<void> {
+  if (!loadPromise || force) {
+    loadPromise = fetchOutlets(true)
+      .then(applyOutlets)
+      .catch(() => {
+        loadPromise = null;
+      });
+  }
+  return loadPromise;
+}
+
+/** Loads the outlets and re-renders the component whenever they change. */
+export function useOutlets(): void {
+  const [, setVersion] = useState(0);
+  useEffect(() => {
+    const l = () => setVersion((v) => v + 1);
+    listeners.add(l);
+    loadOutlets();
+    return () => {
+      listeners.delete(l);
+    };
+  }, []);
+}
 
 /** "WATTALA, KANDY" -> ['WATTALA', 'KANDY'], in list order; "All outlets" (or nothing) -> []. */
 export function parseOutlets(value: string | null | undefined, list: readonly string[] = SPAR_OUTLETS): string[] {

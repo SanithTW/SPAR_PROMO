@@ -20,6 +20,7 @@ const KEYS = [
   'users',
   'products',
   'promoTypes',
+  'outlets',
   'promoLists',
   'promoLines',
   'approvals',

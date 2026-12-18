@@ -47,6 +47,20 @@ export interface PromoTypeData {
   code: string;
   name: string;
   description: string;
+  /** 'line' = promotion types Staff pick per line on Promo Entry (managed by Master Data); unset = the promo-level types. */
+  scope?: 'line' | 'list';
+  active: boolean;
+  createdAt?: Date;
+  updatedAt?: Date;
+}
+
+/** A branch a promo line can run in: a SPAR outlet (Corporate) or an independent retailer (IR). */
+export interface OutletData {
+  id: string;
+  name: string;
+  kind: 'corporate' | 'ir';
+  /** IR size for the template's T1/T2/T3 columns (big / medium / small); blank for Corporate. */
+  tier?: 'T1' | 'T2' | 'T3' | null;
   active: boolean;
   createdAt?: Date;
   updatedAt?: Date;

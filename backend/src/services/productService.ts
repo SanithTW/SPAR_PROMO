@@ -30,7 +30,7 @@ export async function getMasterDataSummary() {
   const products = dbStore.products;
   const activeProducts = products.filter((p) => p.isActive !== false);
   const categories = Array.from(new Set(activeProducts.map((p) => p.category).filter(Boolean))).sort();
-  const promoTypes = await dbStore.findPromoTypes(false);
+  const promoTypes = await dbStore.findPromoTypes(false, 'line');
 
   // Product master and sales both come from the Fabric warehouse now.
   const fabricHealth = await fabricClient.checkHealth().catch(() => ({ status: 'not_configured' }));

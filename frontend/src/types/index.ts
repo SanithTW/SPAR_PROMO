@@ -68,6 +68,8 @@ export interface PromoTypeOption {
   code: PromoType | string;
   name: string;
   description: string;
+  /** 'line' = the per-line promotion types managed in Master Data. */
+  scope?: 'line' | 'list';
   active?: boolean;
 }
 

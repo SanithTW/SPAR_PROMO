@@ -9,11 +9,13 @@ import {
   SPAR_OUTLETS,
   IR_OUTLETS,
   IR_OUTLET_TIER,
+  useOutlets,
   ALL_OUTLETS,
   ALL_IR_OUTLETS,
   formatOutlets,
   normalizeOutletName,
 } from '../components/common/OutletMultiSelect.js';
+import { LINE_PROMO_TYPES, usePromotionTypes } from '../utils/linePromoTypes.js';
 import { PageHeader } from '../components/layout/PageHeader.js';
 import {
   PromoList,
@@ -146,7 +148,7 @@ const TEMPLATE_TIER_HEADERS = ['T1', 'T2', 'T3'];
 const TIER_LABELS: Record<string, string> = { T1: 'Big', T2: 'Medium', T3: 'Small' };
 const outletsOfTier = (tier: string) => IR_OUTLETS.filter((o) => IR_OUTLET_TIER[o] === tier);
 /** T1/T2/T3 chips only make sense once IR sizes have been filled in (IR_OUTLET_TIER). */
-const HAS_IR_SIZES = Object.keys(IR_OUTLET_TIER).length > 0;
+const hasIrSizes = () => Object.keys(IR_OUTLET_TIER).length > 0;
 
 const normHeader = (k: string) => k.toLowerCase().replace(/[\s_\-%]/g, '');
 
@@ -170,7 +172,7 @@ function mergeLocationRows(rows: any[]): any[] {
     if (!location) {
       // IR file with no Location: a Y under T1/T2/T3 means the IRs of that size.
       const marked = rowSizes;
-      if (HAS_IR_SIZES && marked.length > 0 && marked.length < TEMPLATE_TIER_HEADERS.length) {
+      if (hasIrSizes() && marked.length > 0 && marked.length < TEMPLATE_TIER_HEADERS.length) {
         row = {
           ...row,
           __outlets: formatOutlets(
@@ -217,6 +219,8 @@ function mergeLocationRows(rows: any[]): any[] {
 }
 
 export const PromoEntry: React.FC = () => {
+  useOutlets(); // branches come from Master Data
+  usePromotionTypes(); // promotion types come from Master Data
   const { id } = useParams<{ id?: string }>();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -330,7 +334,7 @@ export const PromoEntry: React.FC = () => {
       : TEMPLATE_TIER_HEADERS.filter((t) => t === tier || entrySizes.includes(t));
     if (next.length === 0) return; // keep at least one size selected
     setEntrySizes(next);
-    if (HAS_IR_SIZES) {
+    if (hasIrSizes()) {
       const outlets = IR_OUTLETS.filter((o) => next.includes(IR_OUTLET_TIER[o]));
       setEntryOutlets(formatOutlets(outlets, IR_OUTLETS, ALL_IR_OUTLETS));
     }
@@ -2082,13 +2086,12 @@ export const PromoEntry: React.FC = () => {
                 onChange={(e) => setEntryPromoType(e.target.value)}
                 className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-600"
               >
-                <option value="Special Promo">Special Promo</option>
-                <option value="Monthly (1st cycle)">Monthly (1st cycle)</option>
-                <option value="Monthly (2nd cycle)">Monthly (2nd cycle)</option>
-                <option value="Rewards">Rewards</option>
-                <option value="WEHD">WEHD</option>
-                <option value="Stock Clearance">Stock Clearance</option>
-                <option value="Celeste">Celeste</option>
+                {/* Types from Master Data; keep the current one even if it has since been switched off */}
+                {(LINE_PROMO_TYPES.includes(entryPromoType) ? LINE_PROMO_TYPES : [entryPromoType, ...LINE_PROMO_TYPES]).map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -2361,11 +2364,11 @@ export const PromoEntry: React.FC = () => {
                     }`}
                   >
                     {t} · {TIER_LABELS[t]}
-                    {HAS_IR_SIZES ? ` (${outletsOfTier(t).length})` : ''}
+                    {hasIrSizes() ? ` (${outletsOfTier(t).length})` : ''}
                   </button>
                 ))}
                 <span className="text-[11px] text-slate-400">
-                  {HAS_IR_SIZES
+                  {hasIrSizes()
                     ? 'Pick the IR sizes this promo is for; their outlets are selected below.'
                     : 'Pick the IR sizes this promo is for. They go into the T1, T2 and T3 columns of the IR template.'}
                 </span>

@@ -1,7 +1,9 @@
+import { useEffect, useState } from 'react';
 import { PromoLine } from '../types/index.js';
+import { fetchAllPromoTypes } from '../services/promoService.js';
 
 /** Promotion types Staff pick per line on Promo Entry, in the same order as that dropdown. */
-export const LINE_PROMO_TYPES = [
+export const LINE_PROMO_TYPES: string[] = [
   'Special Promo',
   'Monthly (1st cycle)',
   'Monthly (2nd cycle)',
@@ -9,7 +11,47 @@ export const LINE_PROMO_TYPES = [
   'WEHD',
   'Stock Clearance',
   'Celeste',
-] as const;
+];
+
+/** Every type ever added (even switched off), so older lines keep their colour and order. */
+const KNOWN_TYPES: string[] = [...LINE_PROMO_TYPES];
+
+/**
+ * The promotion types come from Master Data (Promotion Types page). The array above is updated in place
+ * once they load, so code that reads it sees the new list; components call usePromotionTypes() to re-render.
+ */
+const listeners = new Set<() => void>();
+let loadPromise: Promise<void> | null = null;
+
+/** Fetch the list (once, or again after Master Data changes it). A failure keeps the built-in list. */
+export function loadPromotionTypes(force = false): Promise<void> {
+  if (!loadPromise || force) {
+    loadPromise = fetchAllPromoTypes(true, 'line')
+      .then((rows) => {
+        if (rows.length === 0) return;
+        LINE_PROMO_TYPES.splice(0, LINE_PROMO_TYPES.length, ...rows.filter((r) => r.active !== false).map((r) => r.name));
+        KNOWN_TYPES.splice(0, KNOWN_TYPES.length, ...rows.map((r) => r.name));
+        listeners.forEach((l) => l());
+      })
+      .catch(() => {
+        loadPromise = null;
+      });
+  }
+  return loadPromise;
+}
+
+/** Loads the promotion types and re-renders the component whenever they change. */
+export function usePromotionTypes(): void {
+  const [, setVersion] = useState(0);
+  useEffect(() => {
+    const l = () => setVersion((v) => v + 1);
+    listeners.add(l);
+    loadPromotionTypes();
+    return () => {
+      listeners.delete(l);
+    };
+  }, []);
+}
 
 export const NO_LINE_PROMO_TYPE = 'No promotion type';
 
@@ -31,15 +73,15 @@ export function linePromoType(line: Pick<PromoLine, 'mechanic' | 'promo'>): stri
 
 /** Tailwind classes for a promotion-type badge. */
 export function linePromoTypeStyle(type: string): string {
-  const i = (LINE_PROMO_TYPES as readonly string[]).indexOf(type);
-  return i >= 0 ? TYPE_STYLES[i] : OTHER_STYLE;
+  const i = KNOWN_TYPES.indexOf(type);
+  return i >= 0 ? TYPE_STYLES[i % TYPE_STYLES.length] : OTHER_STYLE;
 }
 
 /** Dropdown order first, then any other types A–Z, "No promotion type" last. */
 export function compareLinePromoTypes(a: string, b: string): number {
   const rank = (t: string) => {
     if (t === NO_LINE_PROMO_TYPE) return 1000;
-    const i = (LINE_PROMO_TYPES as readonly string[]).indexOf(t);
+    const i = KNOWN_TYPES.indexOf(t);
     return i >= 0 ? i : 500;
   };
   return rank(a) - rank(b) || a.localeCompare(b);

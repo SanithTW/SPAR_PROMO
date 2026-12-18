@@ -1,24 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { PageHeader } from '../components/layout/PageHeader.js';
-import { Button } from '../components/common/Button.js';
-import { Modal } from '../components/common/Modal.js';
-import { Input } from '../components/common/Input.js';
 import { MetricCard } from '../components/common/MetricCard.js';
-import { Product, PromoTypeOption } from '../types/index.js';
+import { Product } from '../types/index.js';
 import {
-  createCatalogProduct,
-  createPromoTypeApi,
-  fetchAllPromoTypes,
   fetchCatalogProducts,
-  fetchDepartments,
   fetchFabricStatus,
   fetchFabricTables,
   fetchMasterDataSummary,
   MasterDataSummary,
-  syncProductMasterCatalog,
   toggleProductStatus,
-  updatePromoTypeApi,
 } from '../services/promoService.js';
 import { formatZar } from '../utils/formatters.js';
 import {
@@ -26,68 +16,33 @@ import {
   Package,
   Tag,
   Layers,
-  ArrowRight,
   CheckCircle2,
-  List as ListIcon,
-  Plus,
-  RefreshCw,
   Search,
   AlertCircle,
   Cloud,
 } from 'lucide-react';
 
 export const MasterData: React.FC = () => {
-  const navigate = useNavigate();
 
   const [summary, setSummary] = useState<MasterDataSummary | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
-  const [promoTypes, setPromoTypes] = useState<PromoTypeOption[]>([]);
-  const [departments, setDepartments] = useState<{ id: string; name: string }[]>([]);
   const [fabricTables, setFabricTables] = useState<Array<{ schema: string; name: string; type: string }>>([]);
   const [fabricStatus, setFabricStatus] = useState<string>('checking');
 
   const [search, setSearch] = useState('');
   const [isLoading, setIsLoading] = useState(true);
-  const [isSyncing, setIsSyncing] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-
-  // Add Product Modal
-  const [addSkuOpen, setAddSkuOpen] = useState(false);
-  const [sku, setSku] = useState('');
-  const [dcCode, setDcCode] = useState('');
-  const [barcode, setBarcode] = useState('');
-  const [name, setName] = useState('');
-  const [category, setCategory] = useState('');
-  const [departmentId, setDepartmentId] = useState('');
-  const [baseCost, setBaseCost] = useState('');
-  const [retailPrice, setRetailPrice] = useState('');
-  const [vatRate, setVatRate] = useState('15');
-  const [savingSku, setSavingSku] = useState(false);
-
-  // Add Promo Type Modal
-  const [addTypeOpen, setAddTypeOpen] = useState(false);
-  const [typeCode, setTypeCode] = useState('');
-  const [typeName, setTypeName] = useState('');
-  const [typeDesc, setTypeDesc] = useState('');
-  const [savingType, setSavingType] = useState(false);
 
   const loadAll = useCallback(async () => {
     setIsLoading(true);
     try {
-      const [sum, prods, ptypes, depts, fStatus] = await Promise.all([
+      const [sum, prods, fStatus] = await Promise.all([
         fetchMasterDataSummary(),
         fetchCatalogProducts(search.trim() || undefined, true),
-        fetchAllPromoTypes(true),
-        fetchDepartments(),
         fetchFabricStatus().catch(() => ({ status: 'not_configured' })),
       ]);
       setSummary(sum);
       setProducts(prods);
-      setPromoTypes(ptypes);
-      setDepartments(depts);
-      if (depts.length > 0 && !departmentId) {
-        setDepartmentId(depts[0].id);
-      }
       setFabricStatus(fStatus.status);
       if (fStatus.status === 'connected') {
         const tables = await fetchFabricTables().catch(() => []);
@@ -103,83 +58,11 @@ export const MasterData: React.FC = () => {
     } finally {
       setIsLoading(false);
     }
-  }, [search, departmentId]);
+  }, [search]);
 
   useEffect(() => {
     loadAll();
   }, [loadAll]);
-
-  const handleSyncProductMaster = async () => {
-    setIsSyncing(true);
-    setFeedback(null);
-    try {
-      const res = await syncProductMasterCatalog(50);
-      setFeedback({
-        type: 'success',
-        text: `Synced ${res.syncedCount} SKU(s) from Product Master API.`,
-      });
-      await loadAll();
-    } catch (err) {
-      setFeedback({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'Product Master API sync unavailable.',
-      });
-    } finally {
-      setIsSyncing(false);
-    }
-  };
-
-  const handleCreateSku = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSavingSku(true);
-    setFeedback(null);
-    try {
-      await createCatalogProduct({
-        sku,
-        dcCode: dcCode || undefined,
-        barcode: barcode || undefined,
-        name,
-        category,
-        departmentId,
-        baseCost: Number(baseCost),
-        retailPrice: Number(retailPrice),
-        vatRate: Number(vatRate || 15),
-      });
-      setAddSkuOpen(false);
-      setSku('');
-      setDcCode('');
-      setBarcode('');
-      setName('');
-      setCategory('');
-      setBaseCost('');
-      setRetailPrice('');
-      setFeedback({ type: 'success', text: 'New SKU added to Master Catalog.' });
-      await loadAll();
-    } catch (err) {
-      setFeedback({ type: 'error', text: err instanceof Error ? err.message : 'Could not add SKU.' });
-    } finally {
-      setSavingSku(false);
-    }
-  };
-
-  const handleCreatePromoType = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSavingType(true);
-    setFeedback(null);
-    try {
-      await createPromoTypeApi({ code: typeCode, name: typeName, description: typeDesc });
-      setAddTypeOpen(false);
-      setTypeCode('');
-      setTypeName('');
-      setTypeDesc('');
-      setFeedback({ type: 'success', text: 'Promotional mechanism created.' });
-      await loadAll();
-    } catch (err) {
-      setFeedback({ type: 'error', text: err instanceof Error ? err.message : 'Could not create promo type.' });
-    } finally {
-      setSavingType(false);
-    }
-  };
 
   return (
     <div className="space-y-6">
@@ -187,35 +70,6 @@ export const MasterData: React.FC = () => {
         title="Product Master Data & SKU Catalog"
         description="Live catalog management for SKUs, base pricing, promotional mechanisms, and external ERP/Fabric feeds."
         breadcrumbs={[{ label: 'Home', href: '/' }, { label: 'Master Data' }]}
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              leftIcon={<RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />}
-              isLoading={isSyncing}
-              onClick={handleSyncProductMaster}
-            >
-              Sync Product Master
-            </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              leftIcon={<Plus className="w-3.5 h-3.5" />}
-              onClick={() => setAddSkuOpen(true)}
-            >
-              Add SKU
-            </Button>
-            <button
-              onClick={() => navigate('/list')}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold px-3.5 py-2 transition cursor-pointer"
-            >
-              <ListIcon className="w-3.5 h-3.5" />
-              <span>Approved Lines</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        }
       />
 
       {feedback && (
@@ -395,104 +249,6 @@ export const MasterData: React.FC = () => {
         )}
       </section>
 
-      {/* Promotional Mechanisms Table */}
-      <section className="bg-white rounded-3xl border border-slate-200/90 shadow-xl shadow-slate-900/[0.04] overflow-hidden">
-        <div className="p-5 border-b border-slate-100 flex items-center justify-between">
-          <div>
-            <h3 className="text-base font-black text-slate-900">Promotional Mechanisms ({promoTypes.length})</h3>
-            <p className="text-xs text-slate-500">Campaign types available to Commercial Staff when creating promo lists.</p>
-          </div>
-          <Button variant="outline" size="sm" leftIcon={<Plus className="w-3.5 h-3.5" />} onClick={() => setAddTypeOpen(true)}>
-            Add Mechanism
-          </Button>
-        </div>
-        <div className="divide-y divide-slate-100">
-          {promoTypes.map((pt) => (
-            <div key={pt.code} className="px-5 py-3.5 flex items-center justify-between gap-4 text-xs">
-              <div>
-                <p className="font-bold text-slate-900">
-                  {pt.name} <span className="font-mono text-[11px] text-slate-500 ml-1.5">({pt.code})</span>
-                </p>
-                <p className="text-slate-500 mt-0.5">{pt.description}</p>
-              </div>
-              <button
-                type="button"
-                onClick={async () => {
-                  await updatePromoTypeApi(pt.code, { active: pt.active === false });
-                  await loadAll();
-                }}
-                className={`px-3 py-1 rounded-lg border text-[11px] font-bold cursor-pointer ${
-                  pt.active !== false
-                    ? 'bg-emerald-50 text-[#007D32] border-emerald-200'
-                    : 'bg-slate-100 text-slate-500 border-slate-200'
-                }`}
-              >
-                {pt.active !== false ? 'Active' : 'Disabled'}
-              </button>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* Add SKU Modal */}
-      <Modal isOpen={addSkuOpen} onClose={() => setAddSkuOpen(false)} title="Add Product SKU">
-        <form onSubmit={handleCreateSku} className="space-y-4">
-          <div className="grid grid-cols-2 gap-3">
-            <Input label="Product Code / SKU *" value={sku} onChange={(e) => setSku(e.target.value)} required />
-            <Input label="DC Code" value={dcCode} onChange={(e) => setDcCode(e.target.value)} />
-          </div>
-          <Input label="Product Description *" value={name} onChange={(e) => setName(e.target.value)} required />
-          <div className="grid grid-cols-2 gap-3">
-            <Input label="Category *" value={category} onChange={(e) => setCategory(e.target.value)} required />
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Department *</label>
-              <select
-                value={departmentId}
-                onChange={(e) => setDepartmentId(e.target.value)}
-                className="w-full rounded-md border border-slate-300 bg-white py-2 px-3 text-sm"
-                required
-              >
-                {departments.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-          <div className="grid grid-cols-3 gap-3">
-            <Input label="Base Cost *" type="number" step="0.01" value={baseCost} onChange={(e) => setBaseCost(e.target.value)} required />
-            <Input label="Normal Retail *" type="number" step="0.01" value={retailPrice} onChange={(e) => setRetailPrice(e.target.value)} required />
-            <Input label="VAT %" type="number" step="0.1" value={vatRate} onChange={(e) => setVatRate(e.target.value)} />
-          </div>
-          <Input label="Barcode" value={barcode} onChange={(e) => setBarcode(e.target.value)} />
-          <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="outline" size="sm" onClick={() => setAddSkuOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="primary" size="sm" isLoading={savingSku}>
-              Save SKU
-            </Button>
-          </div>
-        </form>
-      </Modal>
-
-      {/* Add Promo Type Modal */}
-      <Modal isOpen={addTypeOpen} onClose={() => setAddTypeOpen(false)} title="Add Promotional Mechanism">
-        <form onSubmit={handleCreatePromoType} className="space-y-4">
-          <Input label="Code (e.g. WEEKEND_SPECIAL) *" value={typeCode} onChange={(e) => setTypeCode(e.target.value)} required />
-          <Input label="Display Name *" value={typeName} onChange={(e) => setTypeName(e.target.value)} required />
-          <Input label="Description" value={typeDesc} onChange={(e) => setTypeDesc(e.target.value)} />
-          <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="outline" size="sm" onClick={() => setAddTypeOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="primary" size="sm" isLoading={savingType}>
-              Save Mechanism
-            </Button>
-          </div>
-        </form>
-      </Modal>
     </div>
   );
 };

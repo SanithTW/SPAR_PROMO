@@ -10,10 +10,15 @@ import { fetchApprovedPromoLines, fetchDepartments } from '../services/promoServ
 import { formatDate, formatZar } from '../utils/formatters.js';
 import { promoTypeLabel } from '../utils/promoLinks.js';
 import { useAuth } from '../contexts/AuthContext.js';
+import { LineTemplate, TEMPLATE_LABEL, lineTemplate } from '../utils/lineTemplate.js';
+import { useOutlets } from '../components/common/OutletMultiSelect.js';
+import { TemplateBadge } from '../components/common/TemplateBadge.js';
 
 /** One grid row: a promo line together with the promo list it belongs to. */
 interface ListRow extends Omit<PromoLine, 'promo'> {
   promo: PromoList;
+  /** Corporate or IR, worked out from the line's outlets and sizes. */
+  template: LineTemplate;
 }
 
 /** Loads approved promo lines from the backend server endpoint. */
@@ -23,6 +28,7 @@ const percent = (p: { value: unknown }) => (p.value != null ? `${Number(p.value)
 const words = (p: { value: unknown }) => (p.value ? String(p.value).replace(/_/g, ' ') : '—');
 
 export const PromoLines: React.FC = () => {
+  useOutlets(); // so IR retailers added in Master Data count as IR
   const navigate = useNavigate();
   const { hasRole } = useAuth();
   // Master Data users can see this page but not the Approved Promos page, so no link for them.
@@ -36,6 +42,7 @@ export const PromoLines: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [departmentId, setDepartmentId] = useState('');
+  const [templateFilter, setTemplateFilter] = useState<'all' | LineTemplate>('all');
 
   const load = useCallback(async () => {
     setIsLoading(true);
@@ -46,7 +53,7 @@ export const PromoLines: React.FC = () => {
         page: 1,
         pageSize: 500,
       });
-      setRows(res.items.map(({ line, promo }) => ({ ...line, promo })));
+      setRows(res.items.map(({ line, promo }) => ({ ...line, promo, template: lineTemplate(line) })));
       setPromoCount(res.promoCount);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load promo lines.');
@@ -64,6 +71,19 @@ export const PromoLines: React.FC = () => {
       .then(setDepartments)
       .catch(() => setDepartments([]));
   }, []);
+
+  const counts = useMemo(
+    () => ({
+      all: rows.length,
+      corporate: rows.filter((r) => r.template === 'corporate').length,
+      ir: rows.filter((r) => r.template === 'ir').length,
+    }),
+    [rows]
+  );
+  const shownRows = useMemo(
+    () => (templateFilter === 'all' ? rows : rows.filter((r) => r.template === templateFilter)),
+    [rows, templateFilter]
+  );
 
   const columnDefs = useMemo<ColDef<ListRow>[]>(
     () => [
@@ -99,6 +119,26 @@ export const PromoLines: React.FC = () => {
         width: 240,
         pinned: 'left',
         tooltipField: 'product.name',
+      },
+      {
+        headerName: 'Template',
+        field: 'template',
+        width: 120,
+        valueFormatter: (p) => (p.value ? TEMPLATE_LABEL[p.value as LineTemplate] : ''),
+        cellRenderer: (p: { value?: LineTemplate }) => (p.value ? <TemplateBadge template={p.value} /> : null),
+      },
+      {
+        headerName: 'Outlets',
+        field: 'outlets',
+        width: 220,
+        tooltipField: 'outlets',
+        valueFormatter: (p) => p.value || 'All outlets',
+      },
+      {
+        headerName: 'IR Size',
+        field: 'sizes',
+        width: 100,
+        valueFormatter: (p) => p.value || '—',
       },
       {
         headerName: 'Promo List',
@@ -318,8 +358,22 @@ export const PromoLines: React.FC = () => {
             </option>
           ))}
         </select>
+        <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50/80 p-0.5 text-xs font-bold">
+          {(['all', 'corporate', 'ir'] as const).map((t) => (
+            <button
+              key={t}
+              type="button"
+              onClick={() => setTemplateFilter(t)}
+              className={`px-3 py-2 rounded-[10px] whitespace-nowrap transition ${
+                templateFilter === t ? 'bg-white shadow text-slate-900' : 'text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              {t === 'all' ? 'All' : TEMPLATE_LABEL[t]} ({counts[t]})
+            </button>
+          ))}
+        </div>
         <span className="inline-flex items-center px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-[#007D32] whitespace-nowrap">
-          {rows.length.toLocaleString()} line{rows.length === 1 ? '' : 's'} · {promoCount} promo list
+          {shownRows.length.toLocaleString()} line{shownRows.length === 1 ? '' : 's'} · {promoCount} promo list
           {promoCount === 1 ? '' : 's'}
         </span>
       </div>
@@ -353,7 +407,7 @@ export const PromoLines: React.FC = () => {
           <div className="ag-theme-quartz w-full" style={{ height: 'calc(100vh - 300px)', minHeight: 420 }}>
             <AgGridReact<ListRow>
               ref={gridRef}
-              rowData={rows}
+              rowData={shownRows}
               columnDefs={columnDefs}
               defaultColDef={{ resizable: true, sortable: true, filter: true }}
               quickFilterText={search}

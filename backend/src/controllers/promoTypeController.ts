@@ -6,7 +6,8 @@ import { sendError, sendSuccess } from '../utils/response.js';
 export async function listPromoTypes(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   try {
     const includeInactive = req.query.includeInactive === 'true';
-    const promoTypes = await dbStore.findPromoTypes(includeInactive);
+    const scope = req.query.scope === 'line' ? 'line' : undefined;
+    const promoTypes = await dbStore.findPromoTypes(includeInactive, scope);
     return sendSuccess(res, promoTypes);
   } catch (err) {
     next(err);
@@ -15,14 +16,17 @@ export async function listPromoTypes(req: AuthenticatedRequest, res: Response, n
 
 export async function createPromoType(req: AuthenticatedRequest, res: Response) {
   try {
-    const { code, name, description } = req.body || {};
-    if (!code || !name) {
-      return sendError(res, 'Promo type code and name are required.', 400);
+    const { code, name, description, scope } = req.body || {};
+    const isLine = scope === 'line';
+    // Per-line promotion types only need a name (the code is made from it); the older promo-level types need both.
+    if (!name || (!isLine && !code)) {
+      return sendError(res, isLine ? 'Promotion type name is required.' : 'Promo type code and name are required.', 400);
     }
     const created = await dbStore.createPromoType({
-      code: String(code),
+      code: code ? String(code) : undefined,
       name: String(name),
       description: String(description || ''),
+      scope: isLine ? 'line' : undefined,
     });
     if (req.user) {
       await dbStore.logAudit({
@@ -30,7 +34,7 @@ export async function createPromoType(req: AuthenticatedRequest, res: Response) 
         entityId: created.id,
         action: 'PROMO_TYPE_CREATED',
         performedById: req.user.id,
-        details: `Created promo type ${created.code} (${created.name})`,
+        details: `Created ${created.scope === 'line' ? 'promotion' : 'promo'} type ${created.code} (${created.name})`,
         ipAddress: req.ip,
       });
     }

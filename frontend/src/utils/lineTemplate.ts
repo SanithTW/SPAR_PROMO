@@ -1,5 +1,5 @@
 import { PromoLine, PromoList } from '../types/index.js';
-import { IR_OUTLETS, ALL_IR_OUTLETS, normalizeOutletName } from '../components/common/OutletMultiSelect.js';
+import { IR_KNOWN_OUTLETS, ALL_IR_OUTLETS, normalizeOutletName } from '../components/common/OutletMultiSelect.js';
 
 /** Which template a promo line was prepared for on Promo Entry. */
 export type LineTemplate = 'corporate' | 'ir';
@@ -11,7 +11,7 @@ export const TEMPLATE_STYLE: Record<LineTemplate, string> = {
   ir: 'bg-violet-50 text-violet-800 border-violet-200',
 };
 
-const IR_SET = new Set<string>([...IR_OUTLETS, normalizeOutletName(ALL_IR_OUTLETS)]);
+const irSet = () => new Set<string>([...IR_KNOWN_OUTLETS, normalizeOutletName(ALL_IR_OUTLETS)]);
 
 /**
  * IR when the line has IR sizes (T1/T2/T3) or runs in independent retailers; otherwise Corporate.
@@ -20,6 +20,7 @@ const IR_SET = new Set<string>([...IR_OUTLETS, normalizeOutletName(ALL_IR_OUTLET
 export function lineTemplate(line: Pick<PromoLine, 'outlets' | 'sizes' | 'notes'>): LineTemplate {
   if ((line.sizes || '').trim()) return 'ir';
   const saved = line.outlets || /Outlets:\s*(.+?)(?:,\s*Feature:|$)/.exec(line.notes || '')?.[1] || '';
+  const IR_SET = irSet();
   const hasIr = saved
     .split(',')
     .map(normalizeOutletName)

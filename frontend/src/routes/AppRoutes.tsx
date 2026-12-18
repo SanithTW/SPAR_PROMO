@@ -15,6 +15,8 @@ import { ApprovedPromos } from '../pages/ApprovedPromos.js';
 import { PromoLines } from '../pages/PromoLines.js';
 import { UsersDepartments } from '../pages/UsersDepartments.js';
 import { MasterData } from '../pages/MasterData.js';
+import { Branches } from '../pages/Branches.js';
+import { PromotionTypes } from '../pages/PromotionTypes.js';
 import { Settings } from '../pages/Settings.js';
 import { Audit } from '../pages/Audit.js';
 import { Unauthorized } from '../pages/Unauthorized.js';
@@ -117,6 +119,26 @@ export const AppRoutes: React.FC = () => {
           element={
             <RoleGuard allowedRoles={['ADMIN']}>
               <UsersDepartments />
+            </RoleGuard>
+          }
+        />
+
+        {/* Promotion types staff pick per line (Master Data, Admin) */}
+        <Route
+          path="promotion-types"
+          element={
+            <RoleGuard allowedRoles={['MASTER_DATA', 'ADMIN']}>
+              <PromotionTypes />
+            </RoleGuard>
+          }
+        />
+
+        {/* Branches: Corporate outlets and IR retailers (Master Data, Admin) */}
+        <Route
+          path="branches"
+          element={
+            <RoleGuard allowedRoles={['MASTER_DATA', 'ADMIN']}>
+              <Branches />
             </RoleGuard>
           }
         />

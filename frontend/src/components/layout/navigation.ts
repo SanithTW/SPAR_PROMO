@@ -9,6 +9,8 @@ import {
   Database,
   CalendarDays,
   List,
+  Store,
+  Tag,
   LucideIcon,
 } from 'lucide-react';
 import { RoleType } from '../../types/index.js';
@@ -95,6 +97,24 @@ export const NAV_ITEMS: NavItem[] = [
     roles: ['MASTER_DATA', 'ADMIN'],
     section: 'Administration',
     keywords: 'catalog products pricing',
+  },
+  {
+    name: 'Branches',
+    path: '/branches',
+    icon: Store,
+    description: 'Add Corporate branches and IR retailers',
+    roles: ['MASTER_DATA', 'ADMIN'],
+    section: 'Administration',
+    keywords: 'outlets branches ir corporate retailers stores locations',
+  },
+  {
+    name: 'Promotion Types',
+    path: '/promotion-types',
+    icon: Tag,
+    description: 'Add promotion types staff can pick on Promo Entry',
+    roles: ['MASTER_DATA', 'ADMIN'],
+    section: 'Administration',
+    keywords: 'promo types mechanisms special monthly rewards wehd clearance celeste',
   },
   {
     name: 'Audit Trail',

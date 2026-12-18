@@ -93,8 +93,8 @@ export async function fetchApprovedPromoById(id: string): Promise<PromoList> {
   return apiRequest<PromoList>(`/approved-promos/${id}`);
 }
 
-export async function fetchPromoTypes(): Promise<PromoTypeOption[]> {
-  return apiRequest<PromoTypeOption[]>('/promo-types');
+export async function fetchPromoTypes(scope?: 'line'): Promise<PromoTypeOption[]> {
+  return apiRequest<PromoTypeOption[]>(`/promo-types${scope ? `?scope=${scope}` : ''}`);
 }
 
 export async function searchProducts(query: string, departmentId?: string): Promise<Product[]> {
@@ -357,14 +357,16 @@ export async function syncProductMasterCatalog(limit = 50): Promise<{ syncedCoun
   });
 }
 
-export async function fetchAllPromoTypes(includeInactive = true): Promise<PromoTypeOption[]> {
-  return apiRequest<PromoTypeOption[]>(`/promo-types${includeInactive ? '?includeInactive=true' : ''}`);
+export async function fetchAllPromoTypes(includeInactive = true, scope?: 'line'): Promise<PromoTypeOption[]> {
+  const params = [includeInactive ? 'includeInactive=true' : '', scope ? `scope=${scope}` : ''].filter(Boolean).join('&');
+  return apiRequest<PromoTypeOption[]>(`/promo-types${params ? `?${params}` : ''}`);
 }
 
 export async function createPromoTypeApi(data: {
-  code: string;
+  code?: string;
   name: string;
   description: string;
+  scope?: 'line';
 }): Promise<PromoTypeOption> {
   return apiRequest<PromoTypeOption>('/promo-types', {
     method: 'POST',
@@ -377,6 +379,37 @@ export async function updatePromoTypeApi(
   data: { name?: string; description?: string; active?: boolean }
 ): Promise<PromoTypeOption> {
   return apiRequest<PromoTypeOption>(`/promo-types/${encodeURIComponent(code)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(data),
+  });
+}
+
+export interface OutletRecord {
+  id: string;
+  name: string;
+  kind: 'corporate' | 'ir';
+  tier?: 'T1' | 'T2' | 'T3' | null;
+  active: boolean;
+}
+
+/** Branches kept by Master Data: SPAR outlets (corporate) and independent retailers (ir). */
+export async function fetchOutlets(includeInactive = false): Promise<OutletRecord[]> {
+  return apiRequest<OutletRecord[]>(`/outlets${includeInactive ? '?includeInactive=true' : ''}`);
+}
+
+export async function createOutletApi(data: {
+  name: string;
+  kind: 'corporate' | 'ir';
+  tier?: string | null;
+}): Promise<OutletRecord> {
+  return apiRequest<OutletRecord>('/outlets', { method: 'POST', body: JSON.stringify(data) });
+}
+
+export async function updateOutletApi(
+  id: string,
+  data: { tier?: string | null; active?: boolean }
+): Promise<OutletRecord> {
+  return apiRequest<OutletRecord>(`/outlets/${encodeURIComponent(id)}`, {
     method: 'PATCH',
     body: JSON.stringify(data),
   });

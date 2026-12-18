@@ -1,6 +1,7 @@
 import { RoleType, PromoStatus, PromoType } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { config } from '../config/index.js';
+import { SPAR_OUTLETS, IR_OUTLETS, IR_OUTLET_TIER, normalizeOutletName } from '../config/outlets.js';
 import {
   DepartmentData,
   UserData,
@@ -9,6 +10,7 @@ import {
   PromoLineData,
   PromoLineExtendedFields,
   PromoTypeData,
+  OutletData,
   ApprovalData,
   DashboardSummaryResponse,
   NotificationData,
@@ -41,6 +43,7 @@ class DbStore {
   public users: UserData[] = [];
   public products: ProductData[] = [];
   public promoTypes: PromoTypeData[] = [];
+  public outlets: OutletData[] = [];
   public promoLines: PromoLineData[] = [];
   public promoLists: PromoListData[] = [];
   public approvals: ApprovalData[] = [];
@@ -507,6 +510,19 @@ class DbStore {
         isActive: true,
       },
     ];
+
+    // Outlets (Corporate = SPAR branches, IR = independent retailers), managed by Master Data
+    const seedAt = new Date();
+    this.outlets = [
+      ...SPAR_OUTLETS.map((name) => ({ kind: 'corporate' as const, name, tier: null })),
+      ...IR_OUTLETS.map((name) => ({ kind: 'ir' as const, name, tier: IR_OUTLET_TIER[name] ?? null })),
+    ].map((o, i) => ({
+      id: `outlet-${o.kind}-${i + 1}`,
+      ...o,
+      active: true,
+      createdAt: seedAt,
+      updatedAt: seedAt,
+    }));
 
     // 5. Promo types, promo lines, and approvals
     this.promoTypes = [
@@ -1128,23 +1144,67 @@ class DbStore {
   // Promo Types
   // ----------------------------------------------------
 
-  public async findPromoTypes(includeInactive = false): Promise<PromoTypeData[]> {
+  /** The promotion types Staff pick per line on Promo Entry. Added once, so older saved data gets them too. */
+  private static readonly DEFAULT_LINE_TYPES: Array<[string, string]> = [
+    ['Special Promo', 'One-off special offers'],
+    ['Monthly (1st cycle)', 'First monthly promotion cycle'],
+    ['Monthly (2nd cycle)', 'Second monthly promotion cycle'],
+    ['Rewards', 'Rewards / loyalty promotions'],
+    ['WEHD', 'Weekend and holiday deals'],
+    ['Stock Clearance', 'Clearing excess or ageing stock'],
+    ['Celeste', 'Celeste promotions'],
+  ];
+
+  private ensureLineTypes() {
+    if (this.promoTypes.some((pt) => pt.scope === 'line')) return;
+    const now = new Date();
+    DbStore.DEFAULT_LINE_TYPES.forEach(([name, description], i) => {
+      this.promoTypes.push({
+        id: `ptype-line-${i + 1}`,
+        code: name.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, ''),
+        name,
+        description,
+        scope: 'line',
+        active: true,
+        createdAt: now,
+        updatedAt: now,
+      });
+    });
+  }
+
+  /** scope 'line': the per-line promotion types; otherwise the promo-level types (unchanged). */
+  public async findPromoTypes(includeInactive = false, scope?: 'line'): Promise<PromoTypeData[]> {
     await this.initStore();
-    const list = includeInactive ? this.promoTypes : this.promoTypes.filter((pt) => pt.active !== false);
+    this.ensureLineTypes();
+    const list = this.promoTypes.filter(
+      (pt) => (scope === 'line' ? pt.scope === 'line' : pt.scope !== 'line') && (includeInactive || pt.active !== false)
+    );
     return list.map((pt) => ({ ...pt }));
   }
 
-  public async createPromoType(data: { code: string; name: string; description: string }): Promise<PromoTypeData> {
+  public async createPromoType(data: {
+    code?: string;
+    name: string;
+    description: string;
+    scope?: 'line';
+  }): Promise<PromoTypeData> {
     await this.initStore();
-    const code = data.code.trim().toUpperCase().replace(/\s+/g, '_');
+    this.ensureLineTypes();
+    const name = data.name.trim().replace(/\s+/g, ' ');
+    if (!name) throw new Error('Promotion type name is required.');
+    const code = (data.code?.trim() || name).toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '');
     if (this.promoTypes.some((pt) => pt.code.toUpperCase() === code)) {
       throw new Error(`Promo type code '${code}' already exists.`);
+    }
+    if (data.scope === 'line' && this.promoTypes.some((pt) => pt.scope === 'line' && pt.name.toLowerCase() === name.toLowerCase())) {
+      throw new Error(`Promotion type '${name}' already exists.`);
     }
     const created: PromoTypeData = {
       id: `ptype-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       code,
-      name: data.name.trim(),
+      name,
       description: data.description.trim(),
+      ...(data.scope === 'line' ? { scope: 'line' as const } : {}),
       active: true,
       createdAt: new Date(),
       updatedAt: new Date(),
@@ -1170,6 +1230,77 @@ class DbStore {
       updatedAt: new Date(),
     };
     return { ...this.promoTypes[idx] };
+  }
+
+  // ----------------------------------------------------
+  // Outlets (branches)
+  // ----------------------------------------------------
+
+  public async findOutlets(kind?: 'corporate' | 'ir', includeInactive = false): Promise<OutletData[]> {
+    await this.initStore();
+    return this.outlets
+      .filter((o) => (!kind || o.kind === kind) && (includeInactive || o.active !== false))
+      .map((o) => ({ ...o }));
+  }
+
+  /** Active outlet names for each template, and the IR sizes, as used by Promo Entry and the template exports. */
+  public async outletConfig(): Promise<{ spar: string[]; ir: string[]; irKnown: string[]; tier: Record<string, 'T1' | 'T2' | 'T3'> }> {
+    await this.initStore();
+    const active = this.outlets.filter((o) => o.active !== false);
+    const tier: Record<string, 'T1' | 'T2' | 'T3'> = {};
+    for (const o of active) if (o.kind === 'ir' && o.tier) tier[o.name] = o.tier;
+    return {
+      spar: active.filter((o) => o.kind === 'corporate').map((o) => o.name),
+      ir: active.filter((o) => o.kind === 'ir').map((o) => o.name),
+      // every IR ever added, even if switched off, so older promo lines still count as IR
+      irKnown: this.outlets.filter((o) => o.kind === 'ir').map((o) => o.name),
+      tier,
+    };
+  }
+
+  public async createOutlet(data: { name: string; kind: 'corporate' | 'ir'; tier?: string | null }): Promise<OutletData> {
+    await this.initStore();
+    const name = normalizeOutletName(data.name || '');
+    if (!name) throw new Error('Outlet name is required.');
+    if (data.kind !== 'corporate' && data.kind !== 'ir') throw new Error("Outlet type must be 'corporate' or 'ir'.");
+    const tier = this.parseTier(data.tier, data.kind);
+    if (this.outlets.some((o) => o.name === name)) {
+      throw new Error(`Outlet '${name}' already exists.`);
+    }
+    const now = new Date();
+    const created: OutletData = {
+      id: `outlet-${data.kind}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name,
+      kind: data.kind,
+      tier,
+      active: true,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.outlets.push(created);
+    return { ...created };
+  }
+
+  public async updateOutlet(id: string, data: { tier?: string | null; active?: boolean }): Promise<OutletData> {
+    await this.initStore();
+    const idx = this.outlets.findIndex((o) => o.id === id);
+    if (idx === -1) throw new Error('Outlet not found.');
+    const current = this.outlets[idx];
+    this.outlets[idx] = {
+      ...current,
+      ...(data.tier !== undefined ? { tier: this.parseTier(data.tier, current.kind) } : {}),
+      ...(data.active !== undefined ? { active: !!data.active } : {}),
+      updatedAt: new Date(),
+    };
+    return { ...this.outlets[idx] };
+  }
+
+  private parseTier(value: string | null | undefined, kind: 'corporate' | 'ir'): 'T1' | 'T2' | 'T3' | null {
+    const t = String(value ?? '').trim().toUpperCase();
+    if (!t) return null;
+    if (kind !== 'ir') throw new Error('Only IR outlets have a size (T1, T2, T3).');
+    if (t !== 'T1' && t !== 'T2' && t !== 'T3') throw new Error("Size must be T1, T2 or T3.");
+    return t;
   }
 
   // ----------------------------------------------------
