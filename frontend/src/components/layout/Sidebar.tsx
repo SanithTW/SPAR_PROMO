@@ -45,8 +45,15 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onClose }) => {
   const roleTheme = getRoleTheme(user?.role);
 
   const displayName = user ? user.name || `${user.firstName} ${user.lastName}`.trim() : 'SPAR User';
+  // First letters of the first two words of the name ("Nishanthi" -> "N", "David Miller" -> "DM")
   const initials = user
-    ? `${user.firstName ? user.firstName[0] : ''}${user.lastName ? user.lastName[0] : ''}`.toUpperCase() || 'SP'
+    ? displayName
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((w) => w[0])
+        .join('')
+        .toUpperCase() || 'SP'
     : 'SP';
   const displaySubtitle = user?.department
     ? `${roleLabel(user.role)} · ${user.department.name}`

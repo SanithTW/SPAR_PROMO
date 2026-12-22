@@ -16,6 +16,7 @@ import { PromoLines } from '../pages/PromoLines.js';
 import { UsersDepartments } from '../pages/UsersDepartments.js';
 import { MasterData } from '../pages/MasterData.js';
 import { Branches } from '../pages/Branches.js';
+import { ProductMaster } from '../pages/ProductMaster.js';
 import { PromotionTypes } from '../pages/PromotionTypes.js';
 import { Settings } from '../pages/Settings.js';
 import { Audit } from '../pages/Audit.js';
@@ -119,6 +120,16 @@ export const AppRoutes: React.FC = () => {
           element={
             <RoleGuard allowedRoles={['ADMIN']}>
               <UsersDepartments />
+            </RoleGuard>
+          }
+        />
+
+        {/* Product master from Fabric (Master Data, Admin) */}
+        <Route
+          path="product-master"
+          element={
+            <RoleGuard allowedRoles={['MASTER_DATA', 'ADMIN']}>
+              <ProductMaster />
             </RoleGuard>
           }
         />

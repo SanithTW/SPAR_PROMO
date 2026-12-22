@@ -198,9 +198,9 @@ class DbStore {
       },
       {
         id: 'user-masterdata-001',
-        name: 'David Miller',
-        firstName: 'David',
-        lastName: 'Miller',
+        name: 'Nishanthi',
+        firstName: 'Nishanthi',
+        lastName: 'Staff',
         email: 'masterdata@spar.internal',
         passwordHash: defaultPasswordHash,
         role: RoleType.MASTER_DATA,

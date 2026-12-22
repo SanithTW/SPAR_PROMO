@@ -384,6 +384,46 @@ export async function updatePromoTypeApi(
   });
 }
 
+export interface ProductMasterItem {
+  productCode: string;
+  productDesc: string;
+  department: string | null;
+  subDepartment: string | null;
+  productClass: string | null;
+  segment: string | null;
+  buyer: string | null;
+  manager: string | null;
+  deliveryType: string | null;
+  productCost: number | null;
+  supplierCode: string | null;
+  supplierName: string | null;
+  supplierCreditPeriod: number | null;
+}
+
+export interface ProductMasterPage {
+  total: number;
+  limit: number;
+  offset: number;
+  items: ProductMasterItem[];
+}
+
+/** The product master from the Fabric warehouse (ProductHierarchy), one page at a time. */
+export async function fetchProductMaster(params: {
+  search?: string;
+  department?: string;
+  limit: number;
+  offset: number;
+}): Promise<ProductMasterPage> {
+  const q = new URLSearchParams({ limit: String(params.limit), offset: String(params.offset) });
+  if (params.search?.trim()) q.set('search', params.search.trim());
+  if (params.department) q.set('department', params.department);
+  return apiRequest<ProductMasterPage>(`/products/master?${q.toString()}`);
+}
+
+export async function fetchProductMasterDepartments(): Promise<Array<{ code: string; name: string; products: number }>> {
+  return apiRequest('/products/master/departments');
+}
+
 export interface OutletRecord {
   id: string;
   name: string;

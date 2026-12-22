@@ -2971,6 +2971,18 @@ export const PromoEntry: React.FC = () => {
       {/* Inline Bottom Actions Right-Aligned */}
       {isEditable && (
         <div className="flex items-center justify-end gap-3 pt-2">
+          {notification && notification.type !== 'success' && (
+            <span
+              className={`order-first w-full text-xs font-semibold px-3 py-2 rounded-lg border flex items-center gap-2 ${
+                notification.type === 'error'
+                  ? 'bg-rose-50 border-rose-200 text-rose-900'
+                  : 'bg-amber-50 border-amber-200 text-amber-900'
+              }`}
+            >
+              {notification.type === 'error' ? <AlertTriangle className="w-4 h-4 shrink-0" /> : <Info className="w-4 h-4 shrink-0" />}
+              {notification.message}
+            </span>
+          )}
           {isDirty && (
             <span className="mr-auto text-xs text-amber-700 bg-amber-50 px-2.5 py-1 rounded-md border border-amber-200 flex items-center gap-1.5 font-medium">
               <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />

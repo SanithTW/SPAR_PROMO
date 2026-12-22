@@ -11,6 +11,7 @@ import {
   List,
   Store,
   Tag,
+  PackageSearch,
   LucideIcon,
 } from 'lucide-react';
 import { RoleType } from '../../types/index.js';
@@ -97,6 +98,15 @@ export const NAV_ITEMS: NavItem[] = [
     roles: ['MASTER_DATA', 'ADMIN'],
     section: 'Administration',
     keywords: 'catalog products pricing',
+  },
+  {
+    name: 'Product Master',
+    path: '/product-master',
+    icon: PackageSearch,
+    description: 'Every product from the Fabric product master',
+    roles: ['MASTER_DATA', 'ADMIN'],
+    section: 'Administration',
+    keywords: 'products sku plu hierarchy department supplier fabric catalog',
   },
   {
     name: 'Branches',
