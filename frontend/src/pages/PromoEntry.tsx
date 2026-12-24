@@ -353,6 +353,15 @@ export const PromoEntry: React.FC = () => {
   const salesSource: SalesSource = isIr ? 'ir' : 'warehouse';
   const salesSourceRef = React.useRef<SalesSource>(salesSource);
   salesSourceRef.current = salesSource;
+  // True when an IR line had no IR Central Sale history and the figures shown are from WH Sales instead.
+  const [salesFromFallback, setSalesFromFallback] = useState(false);
+  // IR first; if IR has nothing for the product, fall back to WH Sales so there is still history to go on.
+  const fetchSalesWithFallback = async (sku: string, source: SalesSource) => {
+    const primary = await fetchProductSales(sku, source);
+    if (primary || source !== 'ir') return { sales: primary, fellBack: false };
+    const wh = await fetchProductSales(sku, 'warehouse');
+    return { sales: wh, fellBack: !!wh };
+  };
 
   // Populate form and fetch sales metrics when a product is selected
   const populateSelectedProduct = useCallback(async (prod: Product) => {
@@ -385,8 +394,9 @@ export const PromoEntry: React.FC = () => {
     setSalesLookupState('loading');
     setIsSearchingSales(true);
     try {
-      const sales = await fetchProductSales(prod.sku, salesSourceRef.current);
+      const { sales, fellBack } = await fetchSalesWithFallback(prod.sku, salesSourceRef.current);
       if (latestSalesSkuRef.current !== prod.sku) return; // user moved on to another product
+      setSalesFromFallback(fellBack);
       if (sales) {
         setActiveSalesMetrics({
           previousMonth: sales.previousMonthQty ?? 0,
@@ -1052,7 +1062,7 @@ export const PromoEntry: React.FC = () => {
         let salesNet = 0;
 
         try {
-          const sales = await fetchProductSales(sku, salesSource);
+          const { sales } = await fetchSalesWithFallback(sku, salesSource);
           if (sales) {
             previousMonth = sales.previousMonthQty ?? 0;
             lastYear = sales.lastYearQty ?? 0;
@@ -1177,7 +1187,7 @@ export const PromoEntry: React.FC = () => {
     setSalesError(null);
     setSalesSummary(null);
     try {
-      const summary = await fetchProductSales(sku, salesSource);
+      const { sales: summary } = await fetchSalesWithFallback(sku, salesSource);
       setSalesSummary(summary);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Sales service is currently unavailable.';
@@ -2291,7 +2301,7 @@ export const PromoEntry: React.FC = () => {
                 </div>
               ) : salesLookupState === 'none' ? (
                 <div className="bg-white border border-amber-200 rounded-lg px-4 py-3 text-amber-800">
-                  No sales history found for this product in the Sales API.
+                  {isIr ? 'No sales history found for this product in IR Central Sale or WH Sales.' : 'No sales history found for this product in WH Sales.'}
                 </div>
               ) : salesLookupState === 'error' ? (
                 <div className="bg-white border border-rose-200 rounded-lg px-4 py-3 text-rose-700">
@@ -2300,7 +2310,12 @@ export const PromoEntry: React.FC = () => {
               ) : salesLookupState === 'ok' ? (
                 <div className="flex flex-col items-end gap-1">
                   <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-                    Sales source: <span className={isIr ? 'text-violet-700' : 'text-sky-700'}>{isIr ? 'IR Central Sale' : 'WH Sales'}</span>
+                    Sales source:{' '}
+                    {isIr && salesFromFallback ? (
+                      <span className="text-sky-700">WH Sales <span className="normal-case font-medium text-amber-700">(no IR Central Sale history for this product)</span></span>
+                    ) : (
+                      <span className={isIr ? 'text-violet-700' : 'text-sky-700'}>{isIr ? 'IR Central Sale' : 'WH Sales'}</span>
+                    )}
                   </span>
                   <div className="flex items-center bg-white border border-slate-200/90 rounded-lg p-1.5 shadow-xs divide-x divide-slate-200">
                     <div className="px-3 text-center">
