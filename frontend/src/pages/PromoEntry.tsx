@@ -15,7 +15,7 @@ import {
   formatOutlets,
   normalizeOutletName,
 } from '../components/common/OutletMultiSelect.js';
-import { LINE_PROMO_TYPES, usePromotionTypes } from '../utils/linePromoTypes.js';
+import { lineTypesFor, usePromotionTypes } from '../utils/linePromoTypes.js';
 import { lineTemplate, promoTemplates, TEMPLATE_LABEL } from '../utils/lineTemplate.js';
 import { TemplateBadge, TemplateBadges } from '../components/common/TemplateBadge.js';
 import { PageHeader } from '../components/layout/PageHeader.js';
@@ -423,6 +423,13 @@ export const PromoEntry: React.FC = () => {
       if (latestSalesSkuRef.current === prod.sku) setIsSearchingSales(false);
     }
   }, []);
+
+  // Some promotion types are only for IR or only for Corporate: if the chosen one is not offered on this template, pick the first that is.
+  useEffect(() => {
+    const offered = lineTypesFor(isIr ? 'ir' : 'corporate');
+    if (offered.length > 0 && !offered.includes(entryPromoType)) setEntryPromoType(offered[0]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isIr]);
 
   // Switching Corporate <-> IR changes the sales source: reload the product that is currently selected.
   useEffect(() => {
@@ -2110,7 +2117,10 @@ export const PromoEntry: React.FC = () => {
                 className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-600"
               >
                 {/* Types from Master Data; keep the current one even if it has since been switched off */}
-                {(LINE_PROMO_TYPES.includes(entryPromoType) ? LINE_PROMO_TYPES : [entryPromoType, ...LINE_PROMO_TYPES]).map((t) => (
+                {(lineTypesFor(isIr ? 'ir' : 'corporate').includes(entryPromoType)
+                  ? lineTypesFor(isIr ? 'ir' : 'corporate')
+                  : [entryPromoType, ...lineTypesFor(isIr ? 'ir' : 'corporate')]
+                ).map((t) => (
                   <option key={t} value={t}>
                     {t}
                   </option>

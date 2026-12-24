@@ -58,3 +58,24 @@ export async function updateOutlet(req: AuthenticatedRequest, res: Response) {
     return sendError(res, message, message.includes('not found') ? 404 : 400);
   }
 }
+
+/** DELETE /api/outlets/:id */
+export async function deleteOutlet(req: AuthenticatedRequest, res: Response) {
+  try {
+    const removed = await dbStore.deleteOutlet(req.params.id);
+    if (req.user) {
+      await dbStore.logAudit({
+        entityType: 'Outlet',
+        entityId: removed.id,
+        action: 'OUTLET_DELETED',
+        performedById: req.user.id,
+        details: `Deleted ${removed.kind === 'ir' ? 'IR' : 'Corporate'} outlet ${removed.name}`,
+        ipAddress: req.ip,
+      });
+    }
+    return sendSuccess(res, { id: removed.id, name: removed.name, kind: removed.kind }, 'Outlet deleted.');
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Could not delete outlet.';
+    return sendError(res, message, message.includes('not found') ? 404 : 400);
+  }
+}

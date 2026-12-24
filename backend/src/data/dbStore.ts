@@ -1203,6 +1203,7 @@ class DbStore {
     name: string;
     description: string;
     scope?: 'line';
+    appliesTo?: string;
   }): Promise<PromoTypeData> {
     await this.initStore();
     this.ensureLineTypes();
@@ -1220,7 +1221,7 @@ class DbStore {
       code,
       name,
       description: data.description.trim(),
-      ...(data.scope === 'line' ? { scope: 'line' as const } : {}),
+      ...(data.scope === 'line' ? { scope: 'line' as const, appliesTo: DbStore.parseAppliesTo(data.appliesTo) } : {}),
       active: true,
       createdAt: new Date(),
       updatedAt: new Date(),
@@ -1229,9 +1230,15 @@ class DbStore {
     return { ...created };
   }
 
+  /** 'corporate' / 'ir' limit a line type to one template; anything else means both. */
+  private static parseAppliesTo(v: unknown): 'both' | 'corporate' | 'ir' {
+    const s = String(v ?? '').toLowerCase();
+    return s === 'corporate' || s === 'ir' ? s : 'both';
+  }
+
   public async updatePromoType(
     code: string,
-    data: { name?: string; description?: string; active?: boolean }
+    data: { name?: string; description?: string; active?: boolean; appliesTo?: string }
   ): Promise<PromoTypeData> {
     await this.initStore();
     const idx = this.promoTypes.findIndex((pt) => pt.code.toUpperCase() === code.trim().toUpperCase());
@@ -1243,9 +1250,30 @@ class DbStore {
       ...(data.name !== undefined ? { name: data.name.trim() } : {}),
       ...(data.description !== undefined ? { description: data.description.trim() } : {}),
       ...(data.active !== undefined ? { active: data.active } : {}),
+      ...(data.appliesTo !== undefined && this.promoTypes[idx].scope === 'line'
+        ? { appliesTo: DbStore.parseAppliesTo(data.appliesTo) }
+        : {}),
       updatedAt: new Date(),
     };
     return { ...this.promoTypes[idx] };
+  }
+
+  /**
+   * Remove a per-line promotion type. Lines already saved keep the type name (it is stored as text on the line),
+   * so nothing on existing promos changes. The last remaining type cannot be removed.
+   */
+  public async deleteLinePromoType(code: string): Promise<{ type: PromoTypeData; linesUsing: number }> {
+    await this.initStore();
+    this.ensureLineTypes();
+    const idx = this.promoTypes.findIndex((pt) => pt.scope === 'line' && pt.code.toUpperCase() === code.trim().toUpperCase());
+    if (idx === -1) throw new Error(`Promotion type '${code}' not found.`);
+    if (this.promoTypes.filter((pt) => pt.scope === 'line').length <= 1) {
+      throw new Error('At least one promotion type must remain. Add another one first, or disable this one instead.');
+    }
+    const type = this.promoTypes[idx];
+    const linesUsing = this.promoLines.filter((l) => (l.mechanic || '').trim().toLowerCase() === type.name.toLowerCase()).length;
+    this.promoTypes.splice(idx, 1);
+    return { type: { ...type }, linesUsing };
   }
 
   // ----------------------------------------------------
@@ -1255,14 +1283,14 @@ class DbStore {
   public async findOutlets(kind?: 'corporate' | 'ir', includeInactive = false): Promise<OutletData[]> {
     await this.initStore();
     return this.outlets
-      .filter((o) => (!kind || o.kind === kind) && (includeInactive || o.active !== false))
+      .filter((o) => !o.deleted && (!kind || o.kind === kind) && (includeInactive || o.active !== false))
       .map((o) => ({ ...o }));
   }
 
   /** Active outlet names for each template, and the IR sizes, as used by Promo Entry and the template exports. */
   public async outletConfig(): Promise<{ spar: string[]; ir: string[]; irKnown: string[]; tier: Record<string, 'T1' | 'T2' | 'T3'> }> {
     await this.initStore();
-    const active = this.outlets.filter((o) => o.active !== false);
+    const active = this.outlets.filter((o) => !o.deleted && o.active !== false);
     const tier: Record<string, 'T1' | 'T2' | 'T3'> = {};
     for (const o of active) if (o.kind === 'ir' && o.tier) tier[o.name] = o.tier;
     return {
@@ -1280,10 +1308,16 @@ class DbStore {
     if (!name) throw new Error('Outlet name is required.');
     if (data.kind !== 'corporate' && data.kind !== 'ir') throw new Error("Outlet type must be 'corporate' or 'ir'.");
     const tier = this.parseTier(data.tier, data.kind);
-    if (this.outlets.some((o) => o.name === name)) {
+    const existing = this.outlets.find((o) => o.name === name);
+    if (existing && !existing.deleted) {
       throw new Error(`Outlet '${name}' already exists.`);
     }
     const now = new Date();
+    if (existing) {
+      // Added again after being deleted: bring the old record back
+      Object.assign(existing, { kind: data.kind, tier, active: true, deleted: false, updatedAt: now });
+      return { ...existing };
+    }
     const created: OutletData = {
       id: `outlet-${data.kind}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       name,
@@ -1299,7 +1333,7 @@ class DbStore {
 
   public async updateOutlet(id: string, data: { tier?: string | null; active?: boolean }): Promise<OutletData> {
     await this.initStore();
-    const idx = this.outlets.findIndex((o) => o.id === id);
+    const idx = this.outlets.findIndex((o) => o.id === id && !o.deleted);
     if (idx === -1) throw new Error('Outlet not found.');
     const current = this.outlets[idx];
     this.outlets[idx] = {
@@ -1309,6 +1343,23 @@ class DbStore {
       updatedAt: new Date(),
     };
     return { ...this.outlets[idx] };
+  }
+
+  /**
+   * Remove a branch from Master Data. Older promo lines keep the name as text. The record is kept (hidden) so a deleted
+   * IR name is still recognised as IR on those lines. The last active branch of a type cannot be removed.
+   */
+  public async deleteOutlet(id: string): Promise<OutletData> {
+    await this.initStore();
+    const o = this.outlets.find((x) => x.id === id && !x.deleted);
+    if (!o) throw new Error('Outlet not found.');
+    if (this.outlets.filter((x) => !x.deleted && x.kind === o.kind).length <= 1) {
+      throw new Error(`At least one ${o.kind === 'ir' ? 'IR' : 'Corporate'} branch must remain.`);
+    }
+    o.deleted = true;
+    o.active = false;
+    o.updatedAt = new Date();
+    return { ...o };
   }
 
   private parseTier(value: string | null | undefined, kind: 'corporate' | 'ir'): 'T1' | 'T2' | 'T3' | null {

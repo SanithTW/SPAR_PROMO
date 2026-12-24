@@ -71,6 +71,8 @@ export interface PromoTypeOption {
   description: string;
   /** 'line' = the per-line promotion types managed in Master Data. */
   scope?: 'line' | 'list';
+  /** Which template offers this line type: both (default), corporate only or IR only. */
+  appliesTo?: 'both' | 'corporate' | 'ir';
   active?: boolean;
 }
 

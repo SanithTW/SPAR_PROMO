@@ -3,8 +3,8 @@ import { PageHeader } from '../components/layout/PageHeader.js';
 import { Button } from '../components/common/Button.js';
 import { TemplateBadge } from '../components/common/TemplateBadge.js';
 import { loadOutlets } from '../components/common/OutletMultiSelect.js';
-import { createOutletApi, fetchOutlets, OutletRecord, updateOutletApi } from '../services/promoService.js';
-import { AlertCircle, CheckCircle2, Plus, Search } from 'lucide-react';
+import { createOutletApi, deleteOutletApi, fetchOutlets, OutletRecord, updateOutletApi } from '../services/promoService.js';
+import { AlertCircle, CheckCircle2, Plus, Search, Trash2 } from 'lucide-react';
 
 type Kind = 'corporate' | 'ir';
 
@@ -86,6 +86,17 @@ export const Branches: React.FC = () => {
       await reload();
     } catch (err) {
       setFeedback({ type: 'error', text: err instanceof Error ? err.message : 'Could not update the branch.' });
+    }
+  };
+
+  const handleDelete = async (o: OutletRecord) => {
+    if (!window.confirm(`Delete the branch "${o.name}"?\n\nOlder promo lines keep the name. To just hide it from new promos, use Disable instead.`)) return;
+    try {
+      await deleteOutletApi(o.id);
+      await reload();
+      setFeedback({ type: 'success', text: `Deleted "${o.name}".` });
+    } catch (err) {
+      setFeedback({ type: 'error', text: err instanceof Error ? err.message : 'Could not delete the branch.' });
     }
   };
 
@@ -243,6 +254,15 @@ export const Branches: React.FC = () => {
                     }`}
                   >
                     {o.active ? 'Active' : 'Disabled'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDelete(o)}
+                    title="Delete this branch"
+                    aria-label={`Delete ${o.name}`}
+                    className="p-1.5 rounded-lg border border-rose-200 text-rose-600 bg-rose-50 hover:bg-rose-100 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>

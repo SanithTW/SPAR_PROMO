@@ -16,6 +16,17 @@ export const LINE_PROMO_TYPES: string[] = [
 /** Every type ever added (even switched off), so older lines keep their colour and order. */
 const KNOWN_TYPES: string[] = [...LINE_PROMO_TYPES];
 
+/** Types limited to one template; a type not listed here is offered on both. */
+const TYPE_APPLIES = new Map<string, 'corporate' | 'ir'>();
+
+/** The promotion types to offer on a Corporate or an IR promo. */
+export function lineTypesFor(kind: 'corporate' | 'ir'): string[] {
+  return LINE_PROMO_TYPES.filter((t) => {
+    const only = TYPE_APPLIES.get(t);
+    return !only || only === kind;
+  });
+}
+
 /**
  * The promotion types come from Master Data (Promotion Types page). The array above is updated in place
  * once they load, so code that reads it sees the new list; components call usePromotionTypes() to re-render.
@@ -31,6 +42,10 @@ export function loadPromotionTypes(force = false): Promise<void> {
         if (rows.length === 0) return;
         LINE_PROMO_TYPES.splice(0, LINE_PROMO_TYPES.length, ...rows.filter((r) => r.active !== false).map((r) => r.name));
         KNOWN_TYPES.splice(0, KNOWN_TYPES.length, ...rows.map((r) => r.name));
+        TYPE_APPLIES.clear();
+        rows.forEach((r) => {
+          if (r.appliesTo === 'corporate' || r.appliesTo === 'ir') TYPE_APPLIES.set(r.name, r.appliesTo);
+        });
         listeners.forEach((l) => l());
       })
       .catch(() => {

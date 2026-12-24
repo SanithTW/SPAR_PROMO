@@ -49,6 +49,8 @@ export interface PromoTypeData {
   description: string;
   /** 'line' = promotion types Staff pick per line on Promo Entry (managed by Master Data); unset = the promo-level types. */
   scope?: 'line' | 'list';
+  /** For 'line' types: which template offers it on Promo Entry. Unset means both. */
+  appliesTo?: 'both' | 'corporate' | 'ir';
   active: boolean;
   createdAt?: Date;
   updatedAt?: Date;
@@ -62,6 +64,8 @@ export interface OutletData {
   /** IR size for the template's T1/T2/T3 columns (big / medium / small); blank for Corporate. */
   tier?: 'T1' | 'T2' | 'T3' | null;
   active: boolean;
+  /** Removed by Master Data: hidden everywhere, but an IR name is remembered so older promo lines still count as IR. */
+  deleted?: boolean;
   createdAt?: Date;
   updatedAt?: Date;
 }

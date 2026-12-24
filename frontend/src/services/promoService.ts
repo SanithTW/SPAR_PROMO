@@ -367,6 +367,7 @@ export async function createPromoTypeApi(data: {
   name: string;
   description: string;
   scope?: 'line';
+  appliesTo?: 'both' | 'corporate' | 'ir';
 }): Promise<PromoTypeOption> {
   return apiRequest<PromoTypeOption>('/promo-types', {
     method: 'POST',
@@ -376,11 +377,17 @@ export async function createPromoTypeApi(data: {
 
 export async function updatePromoTypeApi(
   code: string,
-  data: { name?: string; description?: string; active?: boolean }
+  data: { name?: string; description?: string; active?: boolean; appliesTo?: 'both' | 'corporate' | 'ir' }
 ): Promise<PromoTypeOption> {
   return apiRequest<PromoTypeOption>(`/promo-types/${encodeURIComponent(code)}`, {
     method: 'PATCH',
     body: JSON.stringify(data),
+  });
+}
+
+export async function deletePromoTypeApi(code: string): Promise<{ code: string; name: string; linesUsing: number }> {
+  return apiRequest<{ code: string; name: string; linesUsing: number }>(`/promo-types/${encodeURIComponent(code)}`, {
+    method: 'DELETE',
   });
 }
 
@@ -453,6 +460,10 @@ export async function updateOutletApi(
     method: 'PATCH',
     body: JSON.stringify(data),
   });
+}
+
+export async function deleteOutletApi(id: string): Promise<{ id: string; name: string; kind: 'corporate' | 'ir' }> {
+  return apiRequest(`/outlets/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
 export async function fetchFabricStatus(): Promise<{ status: string; missing?: string[]; error?: string }> {
