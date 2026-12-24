@@ -64,7 +64,7 @@ export const AppRoutes: React.FC = () => {
         <Route
           path="head-review"
           element={
-            <RoleGuard allowedRoles={['HEAD', 'ADMIN']}>
+            <RoleGuard allowedRoles={['HEAD', 'IR_HEAD', 'ADMIN']}>
               <HeadReview />
             </RoleGuard>
           }
@@ -80,7 +80,7 @@ export const AppRoutes: React.FC = () => {
         <Route
           path="head-review/:id"
           element={
-            <RoleGuard allowedRoles={['HEAD', 'ADMIN']}>
+            <RoleGuard allowedRoles={['HEAD', 'IR_HEAD', 'ADMIN']}>
               <HeadReview />
             </RoleGuard>
           }
@@ -178,7 +178,7 @@ export const AppRoutes: React.FC = () => {
         <Route
           path="settings"
           element={
-            <RoleGuard allowedRoles={['STAFF', 'MARKETING', 'HEAD', 'ADMIN']}>
+            <RoleGuard allowedRoles={['STAFF', 'MARKETING', 'HEAD', 'IR_HEAD', 'ADMIN']}>
               <Settings />
             </RoleGuard>
           }

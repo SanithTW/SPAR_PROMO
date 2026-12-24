@@ -16,6 +16,8 @@ import {
   normalizeOutletName,
 } from '../components/common/OutletMultiSelect.js';
 import { LINE_PROMO_TYPES, usePromotionTypes } from '../utils/linePromoTypes.js';
+import { lineTemplate, promoTemplates, TEMPLATE_LABEL } from '../utils/lineTemplate.js';
+import { TemplateBadge, TemplateBadges } from '../components/common/TemplateBadge.js';
 import { PageHeader } from '../components/layout/PageHeader.js';
 import {
   PromoList,
@@ -1408,6 +1410,15 @@ export const PromoEntry: React.FC = () => {
         cellClass: 'cell-readonly font-mono font-semibold text-spar-green',
       },
       {
+        headerName: 'IR / Corporate',
+        colId: 'template',
+        width: 125,
+        pinned: 'left',
+        cellClass: 'cell-readonly',
+        valueGetter: (params) => (params.data ? TEMPLATE_LABEL[lineTemplate(params.data)] : ''),
+        cellRenderer: (params: { data?: any }) => (params.data ? <TemplateBadge template={lineTemplate(params.data)} /> : null),
+      },
+      {
         headerName: 'Product Description',
         field: 'product.name',
         width: 220,
@@ -1855,6 +1866,8 @@ export const PromoEntry: React.FC = () => {
             ? `${promoCode}${
                 status === 'SUBMITTED_TO_HEAD'
                   ? ' · With your Head for approval — view only'
+                  : status === 'PENDING_IR_HEAD'
+                    ? ' · Approved by your Head, waiting for the IR Head — view only'
                   : status === 'APPROVED'
                     ? ' · Approved by your Head — view only'
                     : isEditable
@@ -2434,6 +2447,7 @@ export const PromoEntry: React.FC = () => {
             <div>
               <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
                 Products in this list ({lines.length})
+                {lines.length > 0 && <TemplateBadges templates={promoTemplates({ promoLines: lines as any })} />}
               </h3>
               <p className="text-xs text-slate-500">Prices and margins are calculated the same way as the Special Promo Excel.</p>
             </div>
@@ -2503,7 +2517,7 @@ export const PromoEntry: React.FC = () => {
               <thead className="sticky top-0 z-20 shadow-xs">
                 {/* Master Classification Row 1 (Excel Rows 11 & 12 groups) */}
                 <tr className="bg-[#1b432e] text-white text-[11px] font-bold text-center tracking-wider">
-                  <th colSpan={2} className="py-1 px-2 border-r border-[#2d5c43]">CLASSIFICATION</th>
+                  <th colSpan={3} className="py-1 px-2 border-r border-[#2d5c43]">CLASSIFICATION</th>
                   <th colSpan={3} className="py-1 px-2 border-r border-[#2d5c43] bg-[#225038]">PROMO PERIOD</th>
                   <th colSpan={4} className="py-1 px-2 border-r border-[#2d5c43]">CATEGORY HIERARCHY</th>
                   <th colSpan={5} className="py-1 px-2 border-r border-[#2d5c43] bg-[#225038]">ITEM MASTER & STATUS</th>
@@ -2530,6 +2544,7 @@ export const PromoEntry: React.FC = () => {
                 <tr className="bg-[#eaf1ec] text-[#1b432e] font-bold border-b border-[#c8dcd0] text-[10.5px]">
                   <th className="py-2 px-2.5 whitespace-nowrap">Food/Non Food</th>
                   <th className="py-2 px-2.5 whitespace-nowrap">Promo Type</th>
+                  <th className="py-2 px-2.5 whitespace-nowrap">IR / Corporate</th>
                   <th className="py-2 px-2.5 whitespace-nowrap">From</th>
                   <th className="py-2 px-2.5 whitespace-nowrap">To</th>
                   <th className="py-2 px-2 text-center whitespace-nowrap">Days</th>
@@ -2653,6 +2668,9 @@ export const PromoEntry: React.FC = () => {
                       <td className="py-2 px-2.5 text-slate-700">{l.food || l.dept || 'Fresh'}</td>
                       {/* 2. Promo Type */}
                       <td className="py-2 px-2.5 text-slate-800 font-semibold">{l.promo || l.mechanic || entryPromoType}</td>
+                      <td className="py-2 px-2.5">
+                        <TemplateBadge template={lineTemplate(l)} />
+                      </td>
                       {/* 3. From */}
                       <td className="py-2 px-2.5 text-slate-600 font-mono">{l.from || entryFromDate}</td>
                       {/* 4. To */}
@@ -2809,7 +2827,7 @@ export const PromoEntry: React.FC = () => {
               {/* Formula & Totals Equation Footer matching Special Promo Excel */}
               <tfoot className="sticky bottom-0 z-20 bg-slate-900 text-white font-bold text-[11px] shadow-lg border-t-2 border-emerald-500">
                 <tr>
-                  <td colSpan={14} className="py-2.5 px-3 uppercase tracking-wider text-emerald-300 font-mono text-xs">
+                  <td colSpan={15} className="py-2.5 px-3 uppercase tracking-wider text-emerald-300 font-mono text-xs">
                     📊 SPECIAL PROMO TOTALS & EXCEL EQUATIONS (=SUM)
                   </td>
                   <td colSpan={8} className="py-2.5 px-2 text-right text-slate-300 font-mono">

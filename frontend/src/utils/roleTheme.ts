@@ -57,6 +57,17 @@ const ROLE_THEMES: Record<RoleType, RoleTheme> = {
     workspaceLabel: 'Enterprise Admin Console',
     ctaClass: 'bg-[#007D32] hover:bg-[#00682a] focus-visible:ring-[#007D32]',
   },
+  IR_HEAD: {
+    role: 'IR_HEAD',
+    label: 'IR Head',
+    badge: 'IR Approver',
+    badgeClass: 'bg-violet-50 text-violet-700 border-violet-200',
+    darkBadgeClass: 'bg-violet-500/20 text-violet-200 border-violet-400/30',
+    dotClass: 'bg-violet-600',
+    accentBar: 'from-[#E31B23] via-violet-500 to-[#007D32]',
+    workspaceLabel: 'IR Approver Workspace',
+    ctaClass: 'bg-violet-700 hover:bg-violet-800 focus-visible:ring-violet-700',
+  },
   MASTER_DATA: {
     role: 'MASTER_DATA',
     label: 'Master Data',

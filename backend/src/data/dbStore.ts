@@ -1,7 +1,7 @@
 import { RoleType, PromoStatus, PromoType } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { config } from '../config/index.js';
-import { SPAR_OUTLETS, IR_OUTLETS, IR_OUTLET_TIER, normalizeOutletName } from '../config/outlets.js';
+import { SPAR_OUTLETS, IR_OUTLETS, IR_OUTLET_TIER, normalizeOutletName, isIrLine } from '../config/outlets.js';
 import {
   DepartmentData,
   UserData,
@@ -204,6 +204,19 @@ class DbStore {
         email: 'masterdata@spar.internal',
         passwordHash: defaultPasswordHash,
         role: RoleType.MASTER_DATA,
+        departmentId: null,
+        active: true,
+        createdAt: new Date(Date.now() - 25 * 24 * 60 * 60 * 1000),
+        updatedAt: new Date(Date.now() - 25 * 24 * 60 * 60 * 1000),
+      },
+      {
+        id: 'user-irhead-001',
+        name: 'IR Head',
+        firstName: 'IR',
+        lastName: 'Head',
+        email: 'ir.head@spar.internal',
+        passwordHash: defaultPasswordHash,
+        role: RoleType.IR_HEAD,
         departmentId: null,
         active: true,
         createdAt: new Date(Date.now() - 25 * 24 * 60 * 60 * 1000),
@@ -995,6 +1008,9 @@ class DbStore {
     } else if (filter.userRole === RoleType.MARKETING) {
       // Marketing sees only APPROVED promo lists
       result = result.filter((p) => p.status === PromoStatus.APPROVED);
+    } else if (filter.userRole === RoleType.IR_HEAD) {
+      // IR Head sees IR lists waiting for them (and approved ones), in every department
+      result = result.filter((p) => p.status === PromoStatus.PENDING_IR_HEAD || p.status === PromoStatus.APPROVED);
     }
 
     if (filter.status) {
@@ -1789,14 +1805,25 @@ class DbStore {
   ): Promise<PromoListData> {
     await this.initStore();
 
-    // 1. Role validation: Only HEAD or ADMIN can approve
-    if (user.role !== RoleType.HEAD && user.role !== RoleType.ADMIN) {
+    // 1. Role validation: Department Head (or Admin) approves first; IR Head (or Admin) gives the IR approval
+    if (user.role !== RoleType.HEAD && user.role !== RoleType.ADMIN && user.role !== RoleType.IR_HEAD) {
       throw new Error(`Unauthorized: Role '${user.role}' cannot perform Head approval. Only Department Head can approve.`);
     }
 
     const promo = this.promoLists.find((p) => p.id === id);
     if (!promo) {
       throw new Error('Promo list not found.');
+    }
+
+    // IR lines already approved by the Department Head: the IR Head approves them next
+    if (promo.status === PromoStatus.PENDING_IR_HEAD) {
+      if (user.role !== RoleType.IR_HEAD && user.role !== RoleType.ADMIN) {
+        throw new Error('This promo list is waiting for the IR Head to approve it.');
+      }
+      return this.approveAsIrHead(promo, user, comments);
+    }
+    if (user.role === RoleType.IR_HEAD) {
+      throw new Error('IR Head can only approve IR promo lists that the Department Head has already approved.');
     }
 
     // 2. Department security: Head can only approve within their assigned department
@@ -1818,32 +1845,127 @@ class DbStore {
       throw new Error(`Cannot approve promo list with status '${promo.status}'. Must be SUBMITTED_TO_HEAD.`);
     }
 
-    // 4. Atomic approval transition (Final approval - NO DIRECTOR STAGE)
-    promo.status = PromoStatus.APPROVED;
-    promo.headApproverId = user.id;
-    promo.headApprovedAt = new Date();
-    promo.updatedAt = new Date();
+    // 4. Approval transition.
+    //    Corporate lines are final with the Department Head. IR lines also need the IR Head:
+    //    - all lines IR       -> this list waits for the IR Head (PENDING_IR_HEAD)
+    //    - Corporate + IR     -> the IR lines move to a new "<code>-IR<n>" list that waits for the IR Head,
+    //                            and this list (Corporate lines) is approved now
+    const now = new Date();
+    const lines = this.promoLines.filter((l) => l.promoListId === promo.id);
+    const irNames = new Set(this.outlets.filter((o) => o.kind === 'ir').map((o) => o.name));
+    const irLines = lines.filter((l) => isIrLine(l, irNames));
+    const headName = `${user.firstName || ''} ${user.lastName || ''}`.trim();
 
-    // Create Approval record
+    promo.headApproverId = user.id;
+    promo.headApprovedAt = now;
+    promo.updatedAt = now;
+
+    let waitingForIrHead: PromoListData | null = null;
+    if (irLines.length > 0 && irLines.length === lines.length) {
+      promo.status = PromoStatus.PENDING_IR_HEAD;
+      waitingForIrHead = promo;
+    } else {
+      if (irLines.length > 0) {
+        const parts = this.promoLists.filter((p) => p.promoCode.startsWith(`${promo.promoCode}-IR`)).length;
+        waitingForIrHead = {
+          ...promo,
+          id: `promo-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          promoCode: `${promo.promoCode}-IR${parts + 1}`,
+          title: `${promo.title} — IR`,
+          status: PromoStatus.PENDING_IR_HEAD,
+          version: 1,
+          rejectionReason: null,
+          createdAt: now,
+          updatedAt: now,
+        };
+        this.promoLists.unshift(waitingForIrHead);
+        for (const line of irLines) {
+          line.promoListId = waitingForIrHead.id;
+          line.updatedAt = now;
+        }
+      }
+      promo.status = PromoStatus.APPROVED;
+    }
+
+    // Approval record(s)
     this.approvals.unshift({
       id: `appr-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
       promoListId: promo.id,
       reviewerId: user.id,
       action: 'APPROVED',
-      comments: comments || 'Approved by Department Head (Final Approver)',
-      createdAt: new Date(),
+      comments:
+        comments ||
+        (promo.status === PromoStatus.PENDING_IR_HEAD
+          ? 'Approved by Department Head; waiting for IR Head'
+          : 'Approved by Department Head (Final Approver)'),
+      createdAt: now,
     });
+    if (waitingForIrHead && waitingForIrHead.id !== promo.id) {
+      this.approvals.unshift({
+        id: `appr-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
+        promoListId: waitingForIrHead.id,
+        reviewerId: user.id,
+        action: 'APPROVED',
+        comments: `IR lines of ${promo.promoCode} approved by Department Head; waiting for IR Head`,
+        createdAt: now,
+      });
+    }
 
-    // Create Audit record
     await this.logAudit({
       entityType: 'PromoList',
       entityId: promo.id,
       action: 'HEAD_APPROVED',
       performedById: user.id,
-      details: `Head ${user.firstName || ''} ${user.lastName || ''} approved promo list ${promo.promoCode} (${promo.title}). Final approval complete; available for Marketing.`,
+      details:
+        promo.status === PromoStatus.APPROVED
+          ? `Head ${headName} approved promo list ${promo.promoCode} (${promo.title}). Final approval complete; available for Marketing.` +
+            (waitingForIrHead ? ` ${irLines.length} IR line(s) moved to ${waitingForIrHead.promoCode} for the IR Head.` : '')
+          : `Head ${headName} approved promo list ${promo.promoCode} (${promo.title}). IR lines: waiting for the IR Head.`,
     });
 
-    // Notify Staff creator
+    if (promo.status === PromoStatus.APPROVED) {
+      await this.notifyFinalApproval(promo);
+    }
+    if (waitingForIrHead) {
+      await this.notifyWaitingForIrHead(waitingForIrHead, promo.createdById);
+    }
+
+    return (await this.findPromoById(promo.id))!;
+  }
+
+  /** IR Head approves IR lines the Department Head already approved: final approval, visible to Marketing. */
+  private async approveAsIrHead(
+    promo: PromoListData,
+    user: { id: string; firstName?: string; lastName?: string },
+    comments?: string
+  ): Promise<PromoListData> {
+    const now = new Date();
+    promo.status = PromoStatus.APPROVED;
+    promo.irHeadApproverId = user.id;
+    promo.irHeadApprovedAt = now;
+    promo.updatedAt = now;
+
+    this.approvals.unshift({
+      id: `appr-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
+      promoListId: promo.id,
+      reviewerId: user.id,
+      action: 'APPROVED',
+      comments: comments?.trim() ? `IR Head: ${comments.trim()}` : 'Approved by IR Head (Final Approver for IR lines)',
+      createdAt: now,
+    });
+    await this.logAudit({
+      entityType: 'PromoList',
+      entityId: promo.id,
+      action: 'IR_HEAD_APPROVED',
+      performedById: user.id,
+      details: `IR Head ${`${user.firstName || ''} ${user.lastName || ''}`.trim()} approved promo list ${promo.promoCode} (${promo.title}). Final approval complete; available for Marketing.`,
+    });
+    await this.notifyFinalApproval(promo);
+    return (await this.findPromoById(promo.id))!;
+  }
+
+  /** Tell the staff creator and Marketing that a promo list is fully approved. */
+  private async notifyFinalApproval(promo: PromoListData): Promise<void> {
     if (promo.createdById) {
       await this.createNotification({
         userId: promo.createdById,
@@ -1854,10 +1976,8 @@ class DbStore {
         linkUrl: `/approved-promos/${promo.id}`,
       });
     }
-
-    // Notify Marketing users (strictly read-only role)
-    const marketingUsers = this.users.filter((u) => u.role === RoleType.MARKETING && u.active);
-    for (const mktUser of marketingUsers) {
+    // Marketing users (strictly read-only role)
+    for (const mktUser of this.users.filter((u) => u.role === RoleType.MARKETING && u.active)) {
       await this.createNotification({
         userId: mktUser.id,
         promoListId: promo.id,
@@ -1867,8 +1987,50 @@ class DbStore {
         linkUrl: `/approved-promos/${promo.id}`,
       });
     }
+  }
 
-    return (await this.findPromoById(promo.id))!;
+  /** Tell the IR Head(s) a promo list is waiting for them, and the staff creator where it is. */
+  private async notifyWaitingForIrHead(promo: PromoListData, creatorId?: string | null): Promise<void> {
+    for (const irHead of this.users.filter((u) => u.role === RoleType.IR_HEAD && u.active)) {
+      await this.createNotification({
+        userId: irHead.id,
+        promoListId: promo.id,
+        type: 'PROMO_SUBMITTED',
+        title: 'IR Promo Waiting for You',
+        message: `IR promo list #${promo.promoCode} was approved by the Department Head and needs your approval.`,
+        linkUrl: `/head-review/${promo.id}`,
+      });
+    }
+    if (creatorId) {
+      await this.createNotification({
+        userId: creatorId,
+        promoListId: promo.id,
+        type: 'PROMO_APPROVED',
+        title: 'Approved by Head, waiting for IR Head',
+        message: `The IR lines of #${promo.promoCode} were approved by the Head and now wait for the IR Head.`,
+        linkUrl: `/promo-entry/${promo.id}`,
+      });
+    }
+  }
+
+  /** Creates the IR Head login if saved data from before this role existed doesn't have one. */
+  public async ensureIrHeadUser(): Promise<void> {
+    await this.initStore();
+    if (this.users.some((u) => u.role === RoleType.IR_HEAD)) return;
+    const now = new Date();
+    this.users.push({
+      id: 'user-irhead-001',
+      name: 'IR Head',
+      firstName: 'IR',
+      lastName: 'Head',
+      email: 'ir.head@spar.internal',
+      passwordHash: await bcrypt.hash(config.devSeedPassword, config.bcryptSaltRounds),
+      role: RoleType.IR_HEAD,
+      departmentId: null,
+      active: true,
+      createdAt: now,
+      updatedAt: now,
+    } as UserData);
   }
 
   public async rejectPromoList(
@@ -1885,8 +2047,8 @@ class DbStore {
   ): Promise<PromoListData> {
     await this.initStore();
 
-    // 1. Role validation
-    if (user.role !== RoleType.HEAD && user.role !== RoleType.ADMIN) {
+    // 1. Role validation (Department Head / Admin; the IR Head for IR lists waiting for them)
+    if (user.role !== RoleType.HEAD && user.role !== RoleType.ADMIN && user.role !== RoleType.IR_HEAD) {
       throw new Error(`Unauthorized: Role '${user.role}' cannot reject promo lists.`);
     }
 
@@ -1915,7 +2077,14 @@ class DbStore {
     if (promo.status === PromoStatus.DRAFT) {
       throw new Error('Cannot reject a promo list that is still in draft state.');
     }
-    if (promo.status !== PromoStatus.SUBMITTED_TO_HEAD) {
+    const byIrHead = promo.status === PromoStatus.PENDING_IR_HEAD;
+    if (byIrHead) {
+      if (user.role !== RoleType.IR_HEAD && user.role !== RoleType.ADMIN) {
+        throw new Error('This promo list is waiting for the IR Head.');
+      }
+    } else if (user.role === RoleType.IR_HEAD) {
+      throw new Error('IR Head can only reject IR promo lists that are waiting for the IR Head.');
+    } else if (promo.status !== PromoStatus.SUBMITTED_TO_HEAD) {
       throw new Error(`Cannot reject promo list with status '${promo.status}'. Must be SUBMITTED_TO_HEAD.`);
     }
 
@@ -1944,7 +2113,7 @@ class DbStore {
       entityId: promo.id,
       action: 'HEAD_REJECTED',
       performedById: user.id,
-      details: `Head ${user.firstName || ''} ${user.lastName || ''} rejected promo list ${promo.promoCode}. Reason: ${comments.trim()}`,
+      details: `${byIrHead ? 'IR Head' : 'Head'} ${user.firstName || ''} ${user.lastName || ''} rejected promo list ${promo.promoCode}. Reason: ${comments.trim()}`,
     });
 
     // Notify the Staff creator with the rejection comment
@@ -1954,7 +2123,7 @@ class DbStore {
         promoListId: promo.id,
         type: 'PROMO_REJECTED',
         title: 'Promo List Rejected',
-        message: `Promo list #${promo.promoCode} was rejected by the Head. Reason: ${comments.trim()}`,
+        message: `Promo list #${promo.promoCode} was rejected by the ${byIrHead ? 'IR Head' : 'Head'}. Reason: ${comments.trim()}`,
         linkUrl: `/promo-entry/${promo.id}`,
       });
     }
@@ -1998,7 +2167,7 @@ class DbStore {
   ): Promise<{ approved: PromoListData; returned: PromoListData | null }> {
     await this.initStore();
 
-    if (user.role !== RoleType.HEAD && user.role !== RoleType.ADMIN) {
+    if (user.role !== RoleType.HEAD && user.role !== RoleType.ADMIN && user.role !== RoleType.IR_HEAD) {
       throw new Error(`Unauthorized: Role '${user.role}' cannot perform Head approval. Only Department Head can approve.`);
     }
 
@@ -2007,7 +2176,12 @@ class DbStore {
     if (user.role === RoleType.HEAD && promo.departmentId !== user.departmentId) {
       throw new Error('Unauthorized: Department Head can only approve promotional lists within their assigned department.');
     }
-    if (promo.status !== PromoStatus.SUBMITTED_TO_HEAD) {
+    // Lists waiting for the IR Head are reviewed by the IR Head (or Admin); all others by the Department Head
+    if (promo.status === PromoStatus.PENDING_IR_HEAD) {
+      if (user.role === RoleType.HEAD) throw new Error('This promo list is waiting for the IR Head to approve it.');
+    } else if (user.role === RoleType.IR_HEAD) {
+      throw new Error('IR Head can only review IR promo lists that the Department Head has already approved.');
+    } else if (promo.status !== PromoStatus.SUBMITTED_TO_HEAD) {
       throw new Error(`Cannot approve promo list with status '${promo.status}'. Must be SUBMITTED_TO_HEAD.`);
     }
 
@@ -2236,6 +2410,17 @@ class DbStore {
       };
     }
 
+    if (user.role === RoleType.IR_HEAD) {
+      return {
+        drafts: 0,
+        waitingForMe: this.promoLists.filter((p) => p.status === PromoStatus.PENDING_IR_HEAD).length,
+        rejected: 0,
+        approved: this.promoLists.filter((p) => p.status === PromoStatus.APPROVED).length,
+        role: user.role,
+        departmentName: 'All Departments (IR)',
+      };
+    }
+
     if (user.role === RoleType.MARKETING) {
       // Marketing mainly works with approved promo lists across all departments
       const approved = this.promoLists.filter((p) => p.status === PromoStatus.APPROVED).length;
@@ -2253,7 +2438,9 @@ class DbStore {
     if (user.role === RoleType.ADMIN) {
       // Admin sees global system-wide counts:
       const drafts = this.promoLists.filter((p) => p.status === PromoStatus.DRAFT).length;
-      const waitingForMe = this.promoLists.filter((p) => p.status === PromoStatus.SUBMITTED_TO_HEAD).length;
+      const waitingForMe = this.promoLists.filter(
+        (p) => p.status === PromoStatus.SUBMITTED_TO_HEAD || p.status === PromoStatus.PENDING_IR_HEAD
+      ).length;
       const rejected = this.promoLists.filter((p) => p.status === PromoStatus.REJECTED_BY_HEAD).length;
       const approved = this.promoLists.filter((p) => p.status === PromoStatus.APPROVED).length;
 
@@ -2314,6 +2501,8 @@ class DbStore {
       permitted = permitted.filter((p) => p.status === PromoStatus.APPROVED);
     } else if (user.role === RoleType.MASTER_DATA) {
       permitted = permitted.filter((p) => p.status === PromoStatus.APPROVED);
+    } else if (user.role === RoleType.IR_HEAD) {
+      permitted = permitted.filter((p) => p.status === PromoStatus.PENDING_IR_HEAD || p.status === PromoStatus.APPROVED);
     }
 
     // Sort by most recently updated/created

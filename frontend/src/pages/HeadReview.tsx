@@ -45,6 +45,9 @@ export const HeadReview: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const { user } = useAuth();
+  // The IR Head reviews IR lists the Department Head already approved; everyone else reviews fresh submissions
+  const isIrHead = user?.role === 'IR_HEAD';
+  const waitingStatus = isIrHead ? 'PENDING_IR_HEAD' : 'SUBMITTED_TO_HEAD';
 
   // Mode: list or detail
   const activePromoId = id || null;
@@ -56,12 +59,14 @@ export const HeadReview: React.FC = () => {
 
   // Filters
   const [statusFilter, setStatusFilter] = useState<string>(
-    searchParams.get('status') || 'SUBMITTED_TO_HEAD'
+    searchParams.get('status') || waitingStatus
   );
   const [searchQuery, setSearchQuery] = useState('');
   const [promoTypeFilter, setPromoTypeFilter] = useState('');
+  // Corporate or IR lines only ('' = both)
+  const [templateFilter, setTemplateFilter] = useState<'' | 'corporate' | 'ir'>('');
   // Queue layout: lines grouped under promotion-type headings, or one row per promo list
-  const [queueView, setQueueView] = useState<'type' | 'list'>('type');
+  const [queueView, setQueueView] = useState<'type' | 'list'>(isIrHead ? 'list' : 'type');
 
   // Detail View State
   const [detailPromo, setDetailPromo] = useState<PromoList | null>(null);
@@ -153,14 +158,33 @@ export const HeadReview: React.FC = () => {
 
   // Filtered List
   const filteredPromos = useMemo(() => {
-    return promos.filter((p) => {
-      // Keep promo lists that have at least one line of the chosen promotion type
-      if (promoTypeFilter && !(p.promoLines || []).some((l) => linePromoType(l) === promoTypeFilter)) {
-        return false;
+    return promos
+      .map((p) =>
+        // Corporate / IR: keep only the lines of the chosen template, so every view shows just those
+        templateFilter ? { ...p, promoLines: (p.promoLines || []).filter((l) => lineTemplate(l) === templateFilter) } : p
+      )
+      .filter((p) => {
+        if (templateFilter && (p.promoLines || []).length === 0) return false;
+        // Keep promo lists that have at least one line of the chosen promotion type
+        if (promoTypeFilter && !(p.promoLines || []).some((l) => linePromoType(l) === promoTypeFilter)) {
+          return false;
+        }
+        return true;
+      });
+  }, [promos, promoTypeFilter, templateFilter]);
+
+  // Line counts for the Corporate / IR buttons (across everything loaded)
+  const templateCounts = useMemo(() => {
+    let corporate = 0;
+    let ir = 0;
+    for (const p of promos) {
+      for (const l of p.promoLines || []) {
+        if (lineTemplate(l) === 'ir') ir += 1;
+        else corporate += 1;
       }
-      return true;
-    });
-  }, [promos, promoTypeFilter]);
+    }
+    return { all: corporate + ir, corporate, ir };
+  }, [promos]);
 
   const nonEmptyLineComments = () =>
     Object.fromEntries(
@@ -189,16 +213,26 @@ export const HeadReview: React.FC = () => {
         setFeedbackMessage({
           type: 'success',
           text: result.returnedPromo
-            ? `Approved ${result.promoLines?.length ?? selectedLineIds.length} line(s) — available for Marketing. ${
+            ? `Approved ${result.promoLines?.length ?? selectedLineIds.length} line(s)${
+                result.status === 'PENDING_IR_HEAD' ? ' — IR lines now wait for the IR Head.' : ' — available for Marketing.'
+              } ${
                 result.returnedPromo.promoLines?.length ?? 0
               } line(s) returned to Staff with your comments as ${result.returnedPromo.promoCode}.`
-            : 'Promo list approved successfully. Final approval complete; available for Marketing.',
+            : result.status === 'PENDING_IR_HEAD'
+              ? 'Approved. The IR lines now wait for the IR Head before they reach Marketing.'
+              : 'Promo list approved successfully. Final approval complete; available for Marketing.',
         });
       } else {
-        await headApprovePromo(targetPromo.id, 'Approved by Department Head (Final Approval)');
+        const approvedPromo = await headApprovePromo(
+          targetPromo.id,
+          isIrHead ? 'Approved by IR Head (Final Approval)' : 'Approved by Department Head (Final Approval)'
+        );
         setFeedbackMessage({
           type: 'success',
-          text: 'Promo list approved successfully. Final approval complete; available for Marketing.',
+          text:
+            approvedPromo?.status === 'PENDING_IR_HEAD'
+              ? 'Approved. The IR lines now wait for the IR Head before they reach Marketing.'
+              : 'Promo list approved successfully. Final approval complete; available for Marketing.',
         });
       }
       setIsApproveModalOpen(false);
@@ -495,7 +529,8 @@ export const HeadReview: React.FC = () => {
     }
 
     const lines = detailPromo.promoLines || [];
-    const isPendingReview = detailPromo.status === 'SUBMITTED_TO_HEAD';
+    const isPendingReview =
+      detailPromo.status === waitingStatus || (user?.role === 'ADMIN' && detailPromo.status === 'PENDING_IR_HEAD');
     const isApproved = detailPromo.status === 'APPROVED';
     const isRejected = detailPromo.status === 'REJECTED_BY_HEAD';
 
@@ -1034,10 +1069,13 @@ export const HeadReview: React.FC = () => {
         </div>
         <div>
           <h4 className="text-xs font-bold text-slate-900 tracking-wide uppercase">
-            Department Head Final Approval Queue (No Director Stage)
+            {isIrHead ? 'IR Head Approval Queue' : 'Department Head Final Approval Queue (No Director Stage)'}
           </h4>
           <p className="text-xs text-slate-600 mt-0.5 leading-relaxed font-normal">
-            Logged in as <strong className="text-slate-900">{user?.firstName} {user?.lastName}</strong> ({user?.department?.name || 'Assigned Department'}). You have final sign-off authority for your department&apos;s promotional campaigns.
+            Logged in as <strong className="text-slate-900">{user?.firstName} {user?.lastName}</strong>{' '}
+            {isIrHead
+              ? '(IR Head, all departments). IR lines reach you after the Department Head approves them, and only become available to Marketing once you approve them. Corporate lines are final with the Department Head.'
+              : `(${user?.department?.name || 'Assigned Department'}). You have final sign-off authority for your department's Corporate promotional lines. IR lines also need the IR Head's approval after yours.`}
           </p>
         </div>
       </div>
@@ -1070,11 +1108,11 @@ export const HeadReview: React.FC = () => {
           <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-lg text-xs font-semibold overflow-x-auto">
             <button
               onClick={() => {
-                setStatusFilter('SUBMITTED_TO_HEAD');
-                setSearchParams({ status: 'SUBMITTED_TO_HEAD' });
+                setStatusFilter(waitingStatus);
+                setSearchParams({ status: waitingStatus });
               }}
               className={`px-3 py-1.5 rounded-md transition-all whitespace-nowrap ${
-                statusFilter === 'SUBMITTED_TO_HEAD'
+                statusFilter === waitingStatus
                   ? 'bg-white text-spar-green-900 shadow-sm font-bold'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
@@ -1094,6 +1132,8 @@ export const HeadReview: React.FC = () => {
             >
               Approved
             </button>
+            {!isIrHead && (
+              <>
             <button
               onClick={() => {
                 setStatusFilter('REJECTED_BY_HEAD');
@@ -1120,6 +1160,8 @@ export const HeadReview: React.FC = () => {
             >
               All Promos
             </button>
+              </>
+            )}
           </div>
 
           <div className="flex items-center gap-2">
@@ -1165,6 +1207,28 @@ export const HeadReview: React.FC = () => {
             />
           </div>
 
+          {/* Corporate / IR filter */}
+          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs font-semibold shrink-0">
+            {(
+              [
+                ['', 'All', templateCounts.all],
+                ['corporate', 'Corporate', templateCounts.corporate],
+                ['ir', 'IR', templateCounts.ir],
+              ] as const
+            ).map(([value, label, count]) => (
+              <button
+                key={value || 'all'}
+                type="button"
+                onClick={() => setTemplateFilter(value)}
+                className={`px-3 py-1.5 rounded-md whitespace-nowrap transition ${
+                  templateFilter === value ? 'bg-white shadow-sm text-slate-900 font-bold' : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                {label} <span className="font-mono text-[11px] opacity-70">{count}</span>
+              </button>
+            ))}
+          </div>
+
           {/* Promo Type Filter */}
           <div className="w-full sm:w-56">
             <select
@@ -1205,13 +1269,15 @@ export const HeadReview: React.FC = () => {
               <CheckCircle2 className="w-6 h-6" />
             </div>
             <h4 className="font-bold text-slate-800 text-sm">
-              {statusFilter === 'SUBMITTED_TO_HEAD'
+              {statusFilter === waitingStatus
                 ? 'No promo lists are waiting for your review.'
                 : 'No promotional lists found.'}
             </h4>
             <p className="text-xs text-slate-500 max-w-sm mx-auto">
-              {statusFilter === 'SUBMITTED_TO_HEAD'
-                ? 'All promotional submissions from your department have been reviewed or are in draft.'
+              {statusFilter === waitingStatus
+                ? isIrHead
+                  ? 'IR promo lists show up here after the Department Head approves them.'
+                  : 'All promotional submissions from your department have been reviewed or are in draft.'
                 : 'Try adjusting your search criteria or filter options above.'}
             </p>
           </div>
@@ -1221,7 +1287,7 @@ export const HeadReview: React.FC = () => {
             typeFilter={promoTypeFilter}
             onOpenPromo={(promoId) => navigate(`/head-review/${promoId}`)}
             onReviewType={
-              statusFilter === 'SUBMITTED_TO_HEAD'
+              statusFilter === 'SUBMITTED_TO_HEAD' && !isIrHead
                 ? (type) => navigate(`/head-review/type/${encodeURIComponent(type)}`)
                 : undefined
             }
@@ -1243,7 +1309,7 @@ export const HeadReview: React.FC = () => {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filteredPromos.map((p) => {
-                  const isPending = p.status === 'SUBMITTED_TO_HEAD';
+                  const isPending = p.status === waitingStatus;
                   return (
                     <tr
                       key={p.id}

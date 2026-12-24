@@ -76,3 +76,20 @@ export const IR_OUTLETS: readonly string[] = [
  * Example: 'NIRMAL SUPER': 'T1'.
  */
 export const IR_OUTLET_TIER: Record<string, OutletTier> = {};
+
+/**
+ * IR line = it has T1/T2/T3 sizes, or it runs in independent retailers ("All IR outlets" or any IR name).
+ * Everything else is a Corporate line. `irNames` is the set of every IR name (normalised), active or not.
+ * Same rule as the web pages (frontend utils/lineTemplate.ts).
+ */
+export function isIrLine(
+  line: { outlets?: string | null; sizes?: string | null; notes?: string | null },
+  irNames: ReadonlySet<string>
+): boolean {
+  if ((line.sizes || '').trim()) return true;
+  const saved = line.outlets || /Outlets:\s*(.+?)(?:,\s*Feature:|$)/.exec(line.notes || '')?.[1] || '';
+  return saved
+    .split(',')
+    .map(normalizeOutletName)
+    .some((o) => o === ALL_IR_OUTLETS_LABEL || irNames.has(o));
+}

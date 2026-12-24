@@ -1,5 +1,5 @@
 import { Response, NextFunction } from 'express';
-import { AuthenticatedRequest, RoleType } from '../types/index.js';
+import { AuthenticatedRequest, PromoStatus, RoleType } from '../types/index.js';
 import { workflowService } from '../services/workflowService.js';
 import { sendSuccess, sendError } from '../utils/response.js';
 
@@ -29,8 +29,8 @@ export async function approvePromo(req: AuthenticatedRequest, res: Response, nex
       return sendError(res, 'Unauthorized', 401);
     }
 
-    if (req.user.role !== RoleType.HEAD && req.user.role !== RoleType.ADMIN) {
-      return sendError(res, 'Only Department Heads and Administrators can approve promotional lists.', 403);
+    if (req.user.role !== RoleType.HEAD && req.user.role !== RoleType.ADMIN && req.user.role !== RoleType.IR_HEAD) {
+      return sendError(res, 'Only Department Heads, the IR Head and Administrators can approve promotional lists.', 403);
     }
 
     // Line-level review: approve only the selected lines.
@@ -52,15 +52,23 @@ export async function approvePromo(req: AuthenticatedRequest, res: Response, nex
         { ...approved, returnedPromo: returned },
         returned
           ? `Approved ${approved.promoLines?.length ?? 0} line(s). ${returned.promoLines?.length ?? 0} line(s) returned to Staff as ${returned.promoCode}.`
-          : 'Promo approved successfully by Department Head. Now available for Marketing.'
+          : approved.status === PromoStatus.PENDING_IR_HEAD
+            ? 'Approved by the Department Head. The IR lines now wait for the IR Head.'
+            : 'Promo approved successfully. Now available for Marketing.'
       );
     }
 
     const updated = await workflowService.approveByHead(req.user, id, comments);
-    return sendSuccess(res, updated, 'Promo approved successfully by Department Head. Now available for Marketing.');
+    return sendSuccess(
+      res,
+      updated,
+      updated.status === PromoStatus.PENDING_IR_HEAD
+        ? 'Approved by the Department Head. The IR lines now wait for the IR Head.'
+        : 'Promo approved successfully. Now available for Marketing.'
+    );
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : 'Head approval failed.';
-    if (msg.includes('Unauthorized') || msg.includes('assigned department')) {
+    if (msg.includes('Unauthorized') || msg.includes('assigned department') || msg.includes('waiting for the IR Head') || msg.includes('IR Head can only')) {
       return sendError(res, msg, 403);
     }
     if (msg.includes('not found')) {
@@ -92,15 +100,15 @@ export async function rejectPromo(req: AuthenticatedRequest, res: Response, next
       return sendError(res, 'Unauthorized', 401);
     }
 
-    if (req.user.role !== RoleType.HEAD && req.user.role !== RoleType.ADMIN) {
-      return sendError(res, 'Only Department Heads and Administrators can reject promotional lists.', 403);
+    if (req.user.role !== RoleType.HEAD && req.user.role !== RoleType.ADMIN && req.user.role !== RoleType.IR_HEAD) {
+      return sendError(res, 'Only Department Heads, the IR Head and Administrators can reject promotional lists.', 403);
     }
 
     const updated = await workflowService.rejectByHead(req.user, id, hasOverall ? comments : '', parsedComments);
     return sendSuccess(res, updated, 'Promo rejected and returned to Staff for correction.');
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : 'Head rejection failed.';
-    if (msg.includes('Unauthorized') || msg.includes('assigned department')) {
+    if (msg.includes('Unauthorized') || msg.includes('assigned department') || msg.includes('waiting for the IR Head') || msg.includes('IR Head can only')) {
       return sendError(res, msg, 403);
     }
     if (msg.includes('not found')) {

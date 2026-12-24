@@ -15,13 +15,13 @@ router.use(authenticateUser);
  */
 router.post(
   '/:id/approve',
-  requireRole([RoleType.HEAD, RoleType.ADMIN]),
+  requireRole([RoleType.HEAD, RoleType.ADMIN, RoleType.IR_HEAD]),
   approvalController.approvePromo
 );
 
 router.post(
   '/:id/reject',
-  requireRole([RoleType.HEAD, RoleType.ADMIN]),
+  requireRole([RoleType.HEAD, RoleType.ADMIN, RoleType.IR_HEAD]),
   approvalController.rejectPromo
 );
 

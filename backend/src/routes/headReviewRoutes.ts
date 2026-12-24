@@ -8,11 +8,11 @@ import { RoleType } from '../types/index.js';
 const router = Router();
 
 router.use(authenticateUser);
-router.use(requireRole([RoleType.HEAD, RoleType.ADMIN]));
+router.use(requireRole([RoleType.HEAD, RoleType.ADMIN, RoleType.IR_HEAD]));
 
 router.get('/', headReviewController.listHeadReviews);
 // Approve / return the lines of one promotion type across promo lists (other types stay waiting)
-router.post('/by-type/review', reviewByType);
+router.post('/by-type/review', requireRole([RoleType.HEAD, RoleType.ADMIN]), reviewByType);
 router.get('/:id', headReviewController.getHeadReview);
 router.post('/:id/approve', headReviewController.approvePromo);
 router.post('/:id/reject', headReviewController.rejectPromo);

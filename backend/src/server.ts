@@ -21,6 +21,7 @@ async function start() {
     }
     startAutoSave(dbStore);
   }
+  await dbStore.ensureIrHeadUser(); // older saved data has no IR Head account yet
 
   app.listen(PORT, () => {
     console.log(`=======================================================`);

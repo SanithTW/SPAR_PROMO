@@ -226,6 +226,9 @@ export interface PromoListData {
     email: string;
   };
   headApprovedAt?: Date | null;
+  /** IR promos: the IR Head who gave the second (final) approval. */
+  irHeadApproverId?: string | null;
+  irHeadApprovedAt?: Date | null;
   submittedAt?: Date | null;
   promoLines?: PromoLineData[];
   approvals?: ApprovalData[];

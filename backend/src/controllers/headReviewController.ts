@@ -9,8 +9,8 @@ export async function listHeadReviews(req: AuthenticatedRequest, res: Response, 
       return sendError(res, 'Unauthorized', 401);
     }
 
-    if (req.user.role !== RoleType.HEAD && req.user.role !== RoleType.ADMIN) {
-      return sendError(res, 'Only Department Heads and Administrators can access Head Review.', 403);
+    if (req.user.role !== RoleType.HEAD && req.user.role !== RoleType.ADMIN && req.user.role !== RoleType.IR_HEAD) {
+      return sendError(res, 'Only Department Heads, the IR Head and Administrators can access Head Review.', 403);
     }
 
     const status = req.query.status as PromoStatus | undefined;
@@ -33,8 +33,8 @@ export async function getHeadReview(req: AuthenticatedRequest, res: Response, ne
       return sendError(res, 'Unauthorized', 401);
     }
 
-    if (req.user.role !== RoleType.HEAD && req.user.role !== RoleType.ADMIN) {
-      return sendError(res, 'Only Department Heads and Administrators can access Head Review.', 403);
+    if (req.user.role !== RoleType.HEAD && req.user.role !== RoleType.ADMIN && req.user.role !== RoleType.IR_HEAD) {
+      return sendError(res, 'Only Department Heads, the IR Head and Administrators can access Head Review.', 403);
     }
 
     const promo = await workflowService.getHeadReviewDetail(req.user, req.params.id);
@@ -57,16 +57,22 @@ export async function approvePromo(req: AuthenticatedRequest, res: Response, nex
       return sendError(res, 'Unauthorized', 401);
     }
 
-    if (req.user.role !== RoleType.HEAD && req.user.role !== RoleType.ADMIN) {
-      return sendError(res, 'Only Department Heads and Administrators can approve promotional lists.', 403);
+    if (req.user.role !== RoleType.HEAD && req.user.role !== RoleType.ADMIN && req.user.role !== RoleType.IR_HEAD) {
+      return sendError(res, 'Only Department Heads, the IR Head and Administrators can approve promotional lists.', 403);
     }
 
     const { comments } = req.body || {};
     const updated = await workflowService.approveByHead(req.user, req.params.id, comments);
-    return sendSuccess(res, updated, 'Promo list approved successfully. Final approval complete; available for Marketing.');
+    return sendSuccess(
+      res,
+      updated,
+      updated.status === PromoStatus.PENDING_IR_HEAD
+        ? 'Approved by the Department Head. The IR lines now wait for the IR Head.'
+        : 'Promo list approved successfully. Final approval complete; available for Marketing.'
+    );
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : 'Head approval failed.';
-    if (msg.includes('Unauthorized') || msg.includes('assigned department')) {
+    if (msg.includes('Unauthorized') || msg.includes('assigned department') || msg.includes('waiting for the IR Head') || msg.includes('IR Head can only')) {
       return sendError(res, msg, 403);
     }
     if (msg.includes('not found')) {
@@ -82,8 +88,8 @@ export async function rejectPromo(req: AuthenticatedRequest, res: Response, next
       return sendError(res, 'Unauthorized', 401);
     }
 
-    if (req.user.role !== RoleType.HEAD && req.user.role !== RoleType.ADMIN) {
-      return sendError(res, 'Only Department Heads and Administrators can reject promotional lists.', 403);
+    if (req.user.role !== RoleType.HEAD && req.user.role !== RoleType.ADMIN && req.user.role !== RoleType.IR_HEAD) {
+      return sendError(res, 'Only Department Heads, the IR Head and Administrators can reject promotional lists.', 403);
     }
 
     const { comments } = req.body || {};
@@ -95,7 +101,7 @@ export async function rejectPromo(req: AuthenticatedRequest, res: Response, next
     return sendSuccess(res, updated, 'Promo list rejected and returned to Staff for correction.');
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : 'Head rejection failed.';
-    if (msg.includes('Unauthorized') || msg.includes('assigned department')) {
+    if (msg.includes('Unauthorized') || msg.includes('assigned department') || msg.includes('waiting for the IR Head') || msg.includes('IR Head can only')) {
       return sendError(res, msg, 403);
     }
     if (msg.includes('not found')) {

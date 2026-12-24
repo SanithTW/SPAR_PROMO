@@ -59,7 +59,7 @@ export const NAV_ITEMS: NavItem[] = [
     path: '/head-review',
     icon: CheckSquare,
     description: 'Approve or reject submitted promo lists',
-    roles: ['HEAD', 'ADMIN'],
+    roles: ['HEAD', 'IR_HEAD', 'ADMIN'],
     section: 'Promotions',
     keywords: 'approve reject queue pending',
   },
@@ -140,7 +140,7 @@ export const NAV_ITEMS: NavItem[] = [
     path: '/settings',
     icon: Settings,
     description: 'Your profile and preferences',
-    roles: ['STAFF', 'MARKETING', 'HEAD', 'ADMIN'],
+    roles: ['STAFF', 'MARKETING', 'HEAD', 'IR_HEAD', 'ADMIN'],
     section: 'Account',
     keywords: 'profile account preferences',
   },
@@ -170,6 +170,8 @@ export function roleLabel(role?: RoleType): string {
       return 'Administrator';
     case 'MASTER_DATA':
       return 'Master Data';
+    case 'IR_HEAD':
+      return 'IR Head';
     default:
       return 'Staff';
   }

@@ -13,6 +13,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   options = [
     { value: 'ALL', label: 'All Promotions' },
     { value: 'SUBMITTED_TO_HEAD', label: 'Pending Head Review' },
+    { value: 'PENDING_IR_HEAD', label: 'Waiting for IR Head' },
     { value: 'APPROVED', label: 'Approved' },
     { value: 'REJECTED_BY_HEAD', label: 'Rejected by Head' },
     { value: 'DRAFT', label: 'Drafts' },

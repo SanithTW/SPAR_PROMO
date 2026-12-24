@@ -307,6 +307,30 @@ export const Dashboard: React.FC = () => {
       ];
     }
 
+    if (role === 'IR_HEAD') {
+      return [
+        {
+          key: 'review',
+          label: 'Awaiting IR Approval',
+          hint: 'IR lines the Head approved',
+          value: s?.waitingForMe ?? 0,
+          icon: <Clock className="w-4 h-4" />,
+          tone: 'amber',
+          matches: status('PENDING_IR_HEAD'),
+          emphasize: (s?.waitingForMe ?? 0) > 0,
+        },
+        {
+          key: 'approved',
+          label: 'Approved',
+          hint: 'Signed off & active',
+          value: s?.approved ?? 0,
+          icon: <CheckCircle2 className="w-4 h-4" />,
+          tone: 'emerald',
+          matches: status('APPROVED'),
+        },
+      ];
+    }
+
     if (role === 'HEAD' || role === 'ADMIN') {
       return [
         {
@@ -427,6 +451,15 @@ export const Dashboard: React.FC = () => {
       ];
     }
 
+    if (role === 'IR_HEAD') {
+      return [
+        { label: 'Pending IR Approval', value: summary?.waitingForMe ?? 0 },
+        { label: 'Approved Total', value: summary?.approved ?? 0 },
+        { label: 'Live Today', value: liveCount },
+        { label: 'Recent Feed', value: totalLoaded },
+      ];
+    }
+
     if (role === 'ADMIN') {
       const deptCount = new Set(recentPromos.map((p) => p.department?.id).filter(Boolean)).size;
       return [
@@ -462,6 +495,15 @@ export const Dashboard: React.FC = () => {
           },
           secondaryAction: { label: 'Audit Trail', icon: <ShieldAlert className="w-4 h-4" />, to: '/audit' },
         };
+      case 'IR_HEAD':
+        return {
+          primaryAction: {
+            label: summary?.waitingForMe ? `IR Review Queue (${summary.waitingForMe})` : 'Open IR Review Queue',
+            icon: <ClipboardCheck className="w-4 h-4" />,
+            to: '/head-review',
+          },
+          secondaryAction: null,
+        };
       case 'MARKETING':
         return {
           primaryAction: { label: 'Export Approved Promos', icon: <BadgeCheck className="w-4 h-4" />, to: '/approved-promos' },
@@ -493,6 +535,9 @@ export const Dashboard: React.FC = () => {
     }
     if (role === 'HEAD') {
       return recentPromos.filter((p) => p.status === 'SUBMITTED_TO_HEAD').slice(0, 5);
+    }
+    if (role === 'IR_HEAD') {
+      return recentPromos.filter((p) => p.status === 'PENDING_IR_HEAD').slice(0, 5);
     }
     if (role === 'MARKETING' || role === 'MASTER_DATA') {
       const live = recentPromos.filter(isRunningNow);
@@ -539,6 +584,16 @@ export const Dashboard: React.FC = () => {
             description: 'Inspect signed-off campaigns',
             to: '/approved-promos',
             icon: <BadgeCheck className="w-4 h-4 text-emerald-700" />,
+          },
+          calendarItem,
+        ];
+      case 'IR_HEAD':
+        return [
+          {
+            label: 'IR Review Queue',
+            description: 'Approve or return IR lines the Head approved',
+            to: '/head-review',
+            icon: <ClipboardCheck className="w-4 h-4 text-violet-700" />,
           },
           calendarItem,
         ];
@@ -633,6 +688,8 @@ export const Dashboard: React.FC = () => {
         return user?.department
           ? `Final approval authority for ${user.department.name}. Review submitted margins, mechanics, and sign off campaigns.`
           : 'Final approval authority. Review submitted margins, mechanics, and sign off campaigns.';
+      case 'IR_HEAD':
+        return 'Second approval for IR (independent retailer) promo lines across all departments, after the Department Head has approved them.';
       case 'MARKETING':
         return 'Cross-department campaign execution console. Inspect approved promotions and export branded Excel & PDF packs.';
       case 'ADMIN':
@@ -650,6 +707,8 @@ export const Dashboard: React.FC = () => {
         return 'Department Promotional Lists';
       case 'HEAD':
         return 'Department Submission Pipeline';
+      case 'IR_HEAD':
+        return 'IR Promotion Pipeline';
       case 'MARKETING':
       case 'MASTER_DATA':
         return 'Approved Promotional Campaigns';
@@ -667,7 +726,7 @@ export const Dashboard: React.FC = () => {
       );
       return hasRejected ? 'Returned for Your Fixes' : 'Active Drafts';
     }
-    if (role === 'HEAD') return 'Awaiting Your Sign-Off';
+    if (role === 'HEAD' || role === 'IR_HEAD') return 'Awaiting Your Sign-Off';
     if (role === 'MARKETING' || role === 'MASTER_DATA') {
       return recentPromos.some(isRunningNow) ? 'Live In-Store Campaigns' : 'Recently Approved';
     }
@@ -947,7 +1006,7 @@ export const Dashboard: React.FC = () => {
                 onOpenPromo={(promoId) => {
                   const promo = activeTypeLists.find((p) => p.id === promoId);
                   const path = promo && openPathFor(promo, role);
-                  navigate(path || (role === 'HEAD' ? `/head-review/${promoId}` : `/promo-entry/${promoId}`));
+                  navigate(path || (role === 'HEAD' || role === 'IR_HEAD' ? `/head-review/${promoId}` : `/promo-entry/${promoId}`));
                 }}
                 onReviewType={
                   role === 'HEAD' && activeTypeTab.key === 'waiting'

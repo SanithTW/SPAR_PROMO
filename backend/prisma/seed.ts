@@ -19,6 +19,7 @@ async function main() {
     { name: RoleType.STAFF, description: 'Commercial Staff - Creates and submits promotional lists for their department' },
     { name: RoleType.MARKETING, description: 'Marketing Specialist - Accesses and exports approved promotional campaigns' },
     { name: RoleType.MASTER_DATA, description: 'Master Data Specialist - Manages SKU catalogs and promotional master data' },
+    { name: RoleType.IR_HEAD, description: 'IR Head - Approves IR (independent retailer) promo lines after the Department Head' },
   ];
 
   for (const r of roles) {

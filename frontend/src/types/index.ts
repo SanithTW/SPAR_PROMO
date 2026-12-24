@@ -1,8 +1,9 @@
-export type RoleType = 'STAFF' | 'HEAD' | 'MARKETING' | 'ADMIN' | 'MASTER_DATA';
+export type RoleType = 'STAFF' | 'HEAD' | 'MARKETING' | 'ADMIN' | 'MASTER_DATA' | 'IR_HEAD';
 
 export type PromoStatus =
   | 'DRAFT'
   | 'SUBMITTED_TO_HEAD'
+  | 'PENDING_IR_HEAD'
   | 'REJECTED_BY_HEAD'
   | 'APPROVED'
   | 'REOPENED';

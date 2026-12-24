@@ -21,7 +21,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onClose }) => {
   React.useEffect(() => {
     let isMounted = true;
     const loadPendingCount = async () => {
-      if (user?.role === 'HEAD' || user?.role === 'ADMIN') {
+      if (user?.role === 'HEAD' || user?.role === 'IR_HEAD' || user?.role === 'ADMIN') {
         try {
           const items = await fetchHeadReviewList({ status: 'SUBMITTED_TO_HEAD' });
           if (isMounted) setPendingCount(items.length);

@@ -57,6 +57,12 @@ export function getStatusDetails(status: PromoStatus): {
         badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
         dotClass: 'bg-amber-500',
       };
+    case 'PENDING_IR_HEAD':
+      return {
+        label: 'Waiting for IR Head',
+        badgeClass: 'bg-violet-50 text-violet-800 border-violet-200',
+        dotClass: 'bg-violet-500',
+      };
     case 'REJECTED_BY_HEAD':
       return {
         label: 'Rejected by Head',

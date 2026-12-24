@@ -457,6 +457,7 @@ export const UsersDepartments: React.FC = () => {
           STAFF: 'bg-blue-50 text-blue-700 border-blue-200',
           MARKETING: 'bg-amber-50 text-amber-800 border-amber-200',
           MASTER_DATA: 'bg-slate-100 text-slate-700 border-slate-300',
+          IR_HEAD: 'bg-violet-50 text-violet-800 border-violet-300 font-bold',
         }[u.role] || 'bg-slate-100 text-slate-700 border-slate-300';
         return (
           <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs border ${roleColors}`}>
@@ -958,6 +959,7 @@ export const UsersDepartments: React.FC = () => {
               { value: 'MARKETING', label: 'MARKETING — Campaign Viewer (Read-only)' },
               { value: 'ADMIN', label: 'ADMIN — System Administrator' },
               { value: 'MASTER_DATA', label: 'MASTER_DATA — Catalog Specialist' },
+              { value: 'IR_HEAD', label: 'IR_HEAD — Approves IR lines after the Department Head' },
             ]}
           />
 

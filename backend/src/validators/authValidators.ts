@@ -10,6 +10,6 @@ export const createUserSchema = z.object({
   password: z.string().min(6),
   firstName: z.string().min(1),
   lastName: z.string().min(1),
-  role: z.enum(['STAFF', 'HEAD', 'MARKETING', 'ADMIN', 'MASTER_DATA']),
+  role: z.enum(['STAFF', 'HEAD', 'MARKETING', 'ADMIN', 'MASTER_DATA', 'IR_HEAD']),
   departmentId: z.string().uuid().nullable().optional(),
 });

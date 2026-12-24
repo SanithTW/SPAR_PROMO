@@ -19,7 +19,7 @@ import {
   Layers
 } from 'lucide-react';
 
-type RoleKey = 'staff' | 'head' | 'marketing' | 'admin';
+type RoleKey = 'staff' | 'head' | 'marketing' | 'admin' | 'masterdata' | 'irhead';
 
 interface RolePreset {
   key: RoleKey;
@@ -62,6 +62,22 @@ const ROLE_PRESETS: RolePreset[] = [
     badge: 'Admin',
     badgeColor: 'bg-purple-50 text-purple-700 border-purple-200',
     email: 'admin@spar.internal',
+  },
+  {
+    key: 'masterdata',
+    label: 'Master Data',
+    department: 'Catalog & Branches',
+    badge: 'Catalog',
+    badgeColor: 'bg-amber-50 text-amber-700 border-amber-200',
+    email: 'masterdata@spar.internal',
+  },
+  {
+    key: 'irhead',
+    label: 'IR Head',
+    department: 'IR Approvals',
+    badge: 'IR Approver',
+    badgeColor: 'bg-violet-50 text-violet-700 border-violet-200',
+    email: 'ir.head@spar.internal',
   },
 ];
 

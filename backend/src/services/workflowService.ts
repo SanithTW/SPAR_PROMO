@@ -12,11 +12,17 @@ export class WorkflowService {
       search?: string;
     }
   ): Promise<PromoListData[]> {
-    if (user.role !== RoleType.HEAD && user.role !== RoleType.ADMIN) {
+    if (user.role !== RoleType.HEAD && user.role !== RoleType.ADMIN && user.role !== RoleType.IR_HEAD) {
       throw new Error(`Unauthorized: Role '${user.role}' cannot access Head Review workspace.`);
     }
 
-    const targetStatus = filters?.status || PromoStatus.SUBMITTED_TO_HEAD;
+    // The IR Head reviews IR lists the Department Head already approved (and can look back at approved ones)
+    const targetStatus =
+      user.role === RoleType.IR_HEAD
+        ? filters?.status === PromoStatus.APPROVED
+          ? PromoStatus.APPROVED
+          : PromoStatus.PENDING_IR_HEAD
+        : filters?.status || PromoStatus.SUBMITTED_TO_HEAD;
 
     // Scoped strictly to the Head's assigned department
     let promos = await dbStore.findPromoLists({
@@ -69,13 +75,18 @@ export class WorkflowService {
     user: UserTokenPayload,
     promoId: string
   ): Promise<PromoListData> {
-    if (user.role !== RoleType.HEAD && user.role !== RoleType.ADMIN) {
+    if (user.role !== RoleType.HEAD && user.role !== RoleType.ADMIN && user.role !== RoleType.IR_HEAD) {
       throw new Error(`Unauthorized: Role '${user.role}' cannot access Head Review workspace.`);
     }
 
     const promo = await dbStore.findPromoById(promoId);
     if (!promo) {
       throw new Error('Promo list not found.');
+    }
+
+    // The IR Head only sees IR lists waiting for them, or already approved
+    if (user.role === RoleType.IR_HEAD && promo.status !== PromoStatus.PENDING_IR_HEAD && promo.status !== PromoStatus.APPROVED) {
+      throw new Error('Unauthorized: IR Head can only view promotional lists that are waiting for the IR Head or approved.');
     }
 
     // Strict department boundary check

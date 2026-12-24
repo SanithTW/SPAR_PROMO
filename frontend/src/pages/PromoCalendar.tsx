@@ -15,12 +15,13 @@ const MAX_LANES = 3;
 const STATUS_BAR: Record<PromoStatus, string> = {
   APPROVED: 'bg-emerald-600 text-white hover:bg-emerald-700',
   SUBMITTED_TO_HEAD: 'bg-amber-400 text-amber-950 hover:bg-amber-500',
+  PENDING_IR_HEAD: 'bg-violet-500 text-white hover:bg-violet-600',
   REJECTED_BY_HEAD: 'bg-rose-500 text-white hover:bg-rose-600',
   REOPENED: 'bg-blue-500 text-white hover:bg-blue-600',
   DRAFT: 'bg-slate-300 text-slate-800 hover:bg-slate-400',
 };
 
-const ALL_STATUSES: PromoStatus[] = ['DRAFT', 'SUBMITTED_TO_HEAD', 'REJECTED_BY_HEAD', 'REOPENED', 'APPROVED'];
+const ALL_STATUSES: PromoStatus[] = ['DRAFT', 'SUBMITTED_TO_HEAD', 'PENDING_IR_HEAD', 'REJECTED_BY_HEAD', 'REOPENED', 'APPROVED'];
 
 // Dates are compared as 'YYYY-MM-DD' strings taken straight from the API value,
 // so an end date like 2026-11-07T23:59:59Z never shifts a day in local time zones.
